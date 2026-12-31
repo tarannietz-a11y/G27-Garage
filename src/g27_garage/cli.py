@@ -438,24 +438,42 @@ def render_dashboard(
     return layout
 
 
-async def read_events(
+def apply_input_event(event: Any, state: dict[str, Any]) -> None:
+    """Apply one evdev input event to the dashboard state."""
+    if event.type == ecodes.EV_ABS:
+        state["axes"][event.code] = event.value
+
+        if event.code == HAT_X_CODE:
+            state["hat_x"] = event.value
+        elif event.code == HAT_Y_CODE:
+            state["hat_y"] = event.value
+
+    elif event.type == ecodes.EV_KEY:
+        if event.code in state["keys"]:
+            # Values 1 and 2 mean press and repeat; 0 means release.
+            state["keys"][event.code] = event.value != 0
+
+
+def register_event_reader(
     device: InputDevice,
     state: dict[str, Any],
-) -> None:
-    """Consume evdev events without exclusively grabbing the wheel."""
-    async for event in device.async_read_loop():
-        if event.type == ecodes.EV_ABS:
-            state["axes"][event.code] = event.value
+) -> Any:
+    """Register a cancellable fd reader using the standard event-loop API."""
+    loop = asyncio.get_running_loop()
 
-            if event.code == HAT_X_CODE:
-                state["hat_x"] = event.value
-            elif event.code == HAT_Y_CODE:
-                state["hat_y"] = event.value
+    def on_device_ready() -> None:
+        try:
+            for event in device.read():
+                apply_input_event(event, state)
+        except BlockingIOError:
+            # The fd can become empty between readiness notification and read.
+            return
+        except OSError as exc:
+            state["read_error"] = exc
+            loop.remove_reader(device.fd)
 
-        elif event.type == ecodes.EV_KEY:
-            if event.code in state["keys"]:
-                # Values 1 and 2 mean press and repeat; 0 means release.
-                state["keys"][event.code] = event.value != 0
+    loop.add_reader(device.fd, on_device_ready)
+    return lambda: loop.remove_reader(device.fd)
 
 
 async def read_autocenter_controls(
@@ -535,8 +553,8 @@ async def run_dashboard(
     autocenter_enabled: bool = False,
 ) -> None:
     state = build_state(device)
-    reader: asyncio.Task[None] | None = None
     controls: asyncio.Task[None] | None = None
+    remove_event_reader = None
     autocenter_active = False
     autocenter_state: dict[str, Any] = {
         "strength": AUTOCENTER_STRENGTH_PERCENT,
@@ -556,7 +574,7 @@ async def run_dashboard(
                 "Adjust it with the left/right arrow keys."
             )
 
-        reader = asyncio.create_task(read_events(device, state))
+        remove_event_reader = register_event_reader(device, state)
 
         with Live(
             render_dashboard(
@@ -566,28 +584,36 @@ async def run_dashboard(
             screen=True,
             refresh_per_second=20,
         ) as live:
-            while not reader.done():
+            while True:
+                read_error = state.get("read_error")
+                if read_error is not None:
+                    raise RuntimeError(
+                        f"Lost access to the G27 input device: {read_error}"
+                    ) from read_error
+
                 live.update(
                     render_dashboard(
                         device, state, autocenter_active, autocenter_state
                     )
                 )
                 await asyncio.sleep(0.05)
-
-        await reader
     finally:
+        # Unregister the fd callback before closing the input device.
+        if remove_event_reader is not None:
+            remove_event_reader()
+
         if controls is not None:
             controls.cancel()
             await asyncio.gather(controls, return_exceptions=True)
 
-        if reader is not None:
-            if not reader.done():
-                reader.cancel()
-            await asyncio.gather(reader, return_exceptions=True)
-
         if autocenter_active:
-            disable_autocenter(device)
-            console.print("\n[green]Autocenter disabled.[/green]")
+            try:
+                disable_autocenter(device)
+                console.print("\n[green]Autocenter disabled.[/green]")
+            except OSError as exc:
+                console.print(
+                    f"\n[bold red]Could not disable autocenter cleanly: {exc}[/bold red]"
+                )
 
 
 
@@ -620,7 +646,7 @@ def main() -> None:
         )
         if args.autocenter:
             console.print(
-                "[yellow]The wheel will apply a gentle 3% centering force "
+                f"[yellow]The wheel will apply a {AUTOCENTER_STRENGTH_PERCENT}% centering force "
                 "while this dashboard is running.[/yellow]"
             )
             console.print(
