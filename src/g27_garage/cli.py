@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
+import sys
+import termios
+import tty
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +24,9 @@ from .force_feedback import (
     CENTER_TOLERANCE_PERCENT,
     disable_autocenter,
     enable_autocenter,
+    MAX_AUTOCENTER_STRENGTH_PERCENT,
+    MIN_AUTOCENTER_STRENGTH_PERCENT,
+    set_autocenter_strength,
 )
 
 VENDOR_ID = 0x046D
@@ -193,6 +200,63 @@ def make_steering_panel(
     return Panel(content, title="STEERING · ABS_X", border_style="cyan")
 
 
+def make_autocenter_panel(
+    autocenter_enabled: bool,
+    autocenter_state: dict[str, Any],
+) -> Panel:
+    if not autocenter_enabled:
+        return Panel(
+            Text("Disabled · start with --autocenter to enable", style="dim"),
+            title="FORCE FEEDBACK",
+            border_style="dim",
+        )
+
+    strength = autocenter_state["strength"]
+    meter = Text()
+    meter.append("[", style="dim")
+    for level in range(
+        MIN_AUTOCENTER_STRENGTH_PERCENT,
+        MAX_AUTOCENTER_STRENGTH_PERCENT + 1,
+    ):
+        active = level <= strength
+        meter.append(
+            "■" if active else "□",
+            style="bold cyan" if active else "dim",
+        )
+    meter.append("]", style="dim")
+
+    content = Table.grid(expand=True)
+    content.add_row(
+        Text(
+            f"AUTO-CENTER STRENGTH  {strength}%",
+            style="bold bright_white",
+            justify="center",
+        )
+    )
+    content.add_row(Text(meter, justify="center"))
+    content.add_row(
+        Text(
+            "← / → or - / + to adjust · press 1–5 to set directly",
+            style="dim",
+            justify="center",
+        )
+    )
+    if autocenter_state.get("error"):
+        content.add_row(
+            Text(
+                f"UPDATE ERROR: {autocenter_state['error']}",
+                style="bold red",
+                justify="center",
+            )
+        )
+
+    return Panel(
+        content,
+        title="FORCE FEEDBACK · LIVE CONTROL",
+        border_style="cyan",
+    )
+
+
 def make_pedals_panel(state: dict[str, Any]) -> Panel:
     table = Table(
         expand=True,
@@ -313,6 +377,7 @@ def render_dashboard(
     device: InputDevice,
     state: dict[str, Any],
     autocenter_enabled: bool = False,
+    autocenter_state: dict[str, Any] | None = None,
 ) -> Table:
     header = Text(
         f"G27 GARAGE  ·  v{__version__}",
@@ -329,9 +394,14 @@ def render_dashboard(
     heading.add_row(header)
     heading.add_row(subtitle)
     if autocenter_enabled:
+        strength = (
+            autocenter_state["strength"]
+            if autocenter_state is not None
+            else AUTOCENTER_STRENGTH_PERCENT
+        )
         heading.add_row(
             Text(
-                f"AUTO-CENTER ACTIVE · {AUTOCENTER_STRENGTH_PERCENT}%",
+                f"AUTO-CENTER ACTIVE · {strength}%",
                 style="bold green",
                 justify="center",
             )
@@ -340,6 +410,14 @@ def render_dashboard(
     layout = Table.grid(expand=True, padding=(0, 0))
     layout.add_row(Panel(heading, border_style="green"))
     layout.add_row(make_steering_panel(state, autocenter_enabled))
+    layout.add_row(
+        make_autocenter_panel(
+            autocenter_enabled,
+            autocenter_state
+            if autocenter_state is not None
+            else {"strength": AUTOCENTER_STRENGTH_PERCENT},
+        )
+    )
     layout.add_row(
         Columns(
             [
@@ -375,40 +453,126 @@ async def read_events(
                 state["keys"][event.code] = event.value != 0
 
 
+async def read_autocenter_controls(
+    device: InputDevice,
+    autocenter_state: dict[str, Any],
+) -> None:
+    """Read terminal keys and update autocenter strength while the dashboard runs."""
+    if not sys.stdin.isatty():
+        autocenter_state["keyboard_available"] = False
+        await asyncio.Future()
+
+    fd = sys.stdin.fileno()
+    original_attrs = termios.tcgetattr(fd)
+    loop = asyncio.get_running_loop()
+    escape_state = 0
+
+    def change_strength(delta: int | None = None, absolute: int | None = None) -> None:
+        current = autocenter_state["strength"]
+        requested = absolute if absolute is not None else current + (delta or 0)
+        updated = max(
+            MIN_AUTOCENTER_STRENGTH_PERCENT,
+            min(MAX_AUTOCENTER_STRENGTH_PERCENT, requested),
+        )
+        if updated == current:
+            return
+
+        try:
+            set_autocenter_strength(device, updated)
+        except (OSError, RuntimeError, ValueError) as exc:
+            autocenter_state["error"] = str(exc)
+            return
+
+        autocenter_state["strength"] = updated
+        autocenter_state["error"] = None
+
+    def on_stdin_ready() -> None:
+        nonlocal escape_state
+        try:
+            data = os.read(fd, 32)
+        except OSError:
+            return
+
+        for value in data:
+            if escape_state == 0:
+                if value == 27:
+                    escape_state = 1
+                elif value in (ord("+"), ord("=")):
+                    change_strength(delta=1)
+                elif value == ord("-"):
+                    change_strength(delta=-1)
+                elif ord("1") <= value <= ord("5"):
+                    change_strength(absolute=value - ord("0"))
+            elif escape_state == 1:
+                escape_state = 2 if value == ord("[") else 0
+            else:
+                if value == ord("C"):
+                    change_strength(delta=1)
+                elif value == ord("D"):
+                    change_strength(delta=-1)
+                escape_state = 0
+
+    tty.setcbreak(fd)
+    autocenter_state["keyboard_available"] = True
+    loop.add_reader(fd, on_stdin_ready)
+
+    try:
+        await asyncio.Future()
+    finally:
+        loop.remove_reader(fd)
+        termios.tcsetattr(fd, termios.TCSADRAIN, original_attrs)
+
+
 async def run_dashboard(
     device: InputDevice,
     autocenter_enabled: bool = False,
 ) -> None:
     state = build_state(device)
     reader: asyncio.Task[None] | None = None
+    controls: asyncio.Task[None] | None = None
     autocenter_active = False
+    autocenter_state: dict[str, Any] = {
+        "strength": AUTOCENTER_STRENGTH_PERCENT,
+        "error": None,
+        "keyboard_available": False,
+    }
 
     try:
         if autocenter_enabled:
-            enable_autocenter(device, AUTOCENTER_STRENGTH_PERCENT)
+            enable_autocenter(device, autocenter_state["strength"])
             autocenter_active = True
+            controls = asyncio.create_task(
+                read_autocenter_controls(device, autocenter_state)
+            )
             console.print(
-                f"[green]Autocenter active at {AUTOCENTER_STRENGTH_PERCENT}%.[/green] "
-                "It stays active until G27 Garage exits."
+                f"[green]Autocenter active at {autocenter_state['strength']}%.[/green] "
+                "Adjust it with the left/right arrow keys."
             )
 
         reader = asyncio.create_task(read_events(device, state))
 
         with Live(
-            render_dashboard(device, state, autocenter_active),
+            render_dashboard(
+                device, state, autocenter_active, autocenter_state
+            ),
             console=console,
             screen=True,
             refresh_per_second=20,
         ) as live:
             while not reader.done():
                 live.update(
-                    render_dashboard(device, state, autocenter_active)
+                    render_dashboard(
+                        device, state, autocenter_active, autocenter_state
+                    )
                 )
                 await asyncio.sleep(0.05)
 
-        # Propagate a disconnect or read error from the event task.
         await reader
     finally:
+        if controls is not None:
+            controls.cancel()
+            await asyncio.gather(controls, return_exceptions=True)
+
         if reader is not None:
             if not reader.done():
                 reader.cancel()
@@ -417,6 +581,7 @@ async def run_dashboard(
         if autocenter_active:
             disable_autocenter(device)
             console.print("\n[green]Autocenter disabled.[/green]")
+
 
 
 def parse_args() -> argparse.Namespace:
