@@ -464,7 +464,7 @@ class PedalAssembly(QWidget):
             # down instead of growing longer or leaning sideways.
             tilt_degrees = pressed * 32.0
             depth_projection = math.cos(math.radians(tilt_degrees))
-            downward_travel = pressed * height * 0.065
+            downward_travel = pressed * height * 0.11
 
             painter.save()
             painter.translate(center_x, pivot_y)
