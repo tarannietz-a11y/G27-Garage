@@ -19,6 +19,7 @@ from rich.table import Table
 from rich.text import Text
 
 from . import __version__
+from .config import AppConfig, ConfigError, config_path, load_config, save_config
 from .force_feedback import (
     AUTOCENTER_STRENGTH_PERCENT,
     AUTOCENTER_WARNING_PERCENT,
@@ -479,6 +480,7 @@ def register_event_reader(
 async def read_autocenter_controls(
     device: InputDevice,
     autocenter_state: dict[str, Any],
+    config: AppConfig,
 ) -> None:
     """Read terminal keys and update autocenter strength while the dashboard runs."""
     if not sys.stdin.isatty():
@@ -503,11 +505,18 @@ async def read_autocenter_controls(
         try:
             set_autocenter_strength(device, updated)
         except (OSError, RuntimeError, ValueError) as exc:
-            autocenter_state["error"] = str(exc)
+            autocenter_state["error"] = f"Could not apply strength: {exc}"
             return
 
         autocenter_state["strength"] = updated
-        autocenter_state["error"] = None
+        config.autocenter_strength_percent = updated
+        try:
+            save_config(config)
+            autocenter_state["error"] = None
+        except (OSError, ConfigError) as exc:
+            autocenter_state["error"] = (
+                f"Strength applied, but saving settings failed: {exc}"
+            )
 
     def on_stdin_ready() -> None:
         nonlocal escape_state
@@ -550,14 +559,15 @@ async def read_autocenter_controls(
 
 async def run_dashboard(
     device: InputDevice,
-    autocenter_enabled: bool = False,
+    autocenter_enabled: bool,
+    config: AppConfig,
 ) -> None:
     state = build_state(device)
     controls: asyncio.Task[None] | None = None
     remove_event_reader = None
     autocenter_active = False
     autocenter_state: dict[str, Any] = {
-        "strength": AUTOCENTER_STRENGTH_PERCENT,
+        "strength": config.autocenter_strength_percent,
         "error": None,
         "keyboard_available": False,
     }
@@ -567,7 +577,7 @@ async def run_dashboard(
             enable_autocenter(device, autocenter_state["strength"])
             autocenter_active = True
             controls = asyncio.create_task(
-                read_autocenter_controls(device, autocenter_state)
+                read_autocenter_controls(device, autocenter_state, config)
             )
             console.print(
                 f"[green]Autocenter active at {autocenter_state['strength']}%.[/green] "
@@ -626,10 +636,31 @@ def parse_args() -> argparse.Namespace:
         "--device",
         help="event-device path (auto-detected by default)",
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--autocenter",
         action="store_true",
-        help="keep the G27's low-strength centering force active until exit",
+        help="enable autocenter for this run only",
+    )
+    mode.add_argument(
+        "--no-autocenter",
+        action="store_true",
+        help="disable autocenter for this run only",
+    )
+    mode.add_argument(
+        "--enable-autocenter-default",
+        action="store_true",
+        help="save autocenter as enabled by default and start it now",
+    )
+    mode.add_argument(
+        "--disable-autocenter-default",
+        action="store_true",
+        help="save autocenter as disabled by default and start without it",
+    )
+    parser.add_argument(
+        "--show-config",
+        action="store_true",
+        help="print the saved configuration path and values, then exit",
     )
     return parser.parse_args()
 
@@ -639,15 +670,42 @@ def main() -> None:
     device: InputDevice | None = None
 
     try:
+        config = load_config()
+
+        if args.show_config:
+            console.print(f"[bold]Configuration:[/bold] {config_path()}")
+            console.print(f"Autocenter enabled by default: {config.autocenter_enabled}")
+            console.print(
+                f"Autocenter strength: {config.autocenter_strength_percent}%"
+            )
+            return
+
+        if args.enable_autocenter_default:
+            config.autocenter_enabled = True
+            save_config(config)
+            console.print("[green]Autocenter enabled as the default startup setting.[/green]")
+        elif args.disable_autocenter_default:
+            config.autocenter_enabled = False
+            save_config(config)
+            console.print("[green]Autocenter disabled as the default startup setting.[/green]")
+
+        if args.autocenter or args.enable_autocenter_default:
+            autocenter_enabled = True
+        elif args.no_autocenter or args.disable_autocenter_default:
+            autocenter_enabled = False
+        else:
+            autocenter_enabled = config.autocenter_enabled
+
         device = open_g27(args.device)
         console.print(
             f"[green]G27 detected:[/green] {device.name} "
             f"({device.path})"
         )
-        if args.autocenter:
+
+        if autocenter_enabled:
             console.print(
-                f"[yellow]The wheel will apply a {AUTOCENTER_STRENGTH_PERCENT}% centering force "
-                "while this dashboard is running.[/yellow]"
+                f"[yellow]The wheel will apply a {config.autocenter_strength_percent}% "
+                "centering force while this dashboard is running.[/yellow]"
             )
             console.print(
                 "Secure the wheel mount and keep fingers and objects clear "
@@ -659,11 +717,11 @@ def main() -> None:
                 return
 
         asyncio.run(
-            run_dashboard(device, autocenter_enabled=args.autocenter)
+            run_dashboard(device, autocenter_enabled=autocenter_enabled, config=config)
         )
     except KeyboardInterrupt:
         console.print("\n[dim]G27 Garage stopped.[/dim]")
-    except (OSError, RuntimeError) as exc:
+    except (OSError, RuntimeError, ConfigError) as exc:
         console.print(f"[bold red]G27 Garage error:[/bold red] {exc}")
         raise SystemExit(1) from exc
     finally:
