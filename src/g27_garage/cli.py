@@ -150,7 +150,7 @@ def make_steering_panel(state: dict[str, Any]) -> Panel:
     content.add_row(
         Text(f"{percent * 100:+6.1f} %", style="bold", justify="center")
     )
-    content.add_row(Text(meter, justify="center"))
+    content.add_row(meter)
     content.add_row(
         Text(
             f"RAW {value}    RANGE {info.min} … {info.max}",
