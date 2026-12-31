@@ -458,14 +458,13 @@ class PedalAssembly(QWidget):
             pressed = self.percent[name] / 100.0
             pad_width = int(min(54.0, cell_width * 0.48) * self.WIDTH_FACTORS[name])
             pad_height = int(height * 0.31)
-            pad_top = int(height * (0.24 + pressed * 0.045))
-            # The dashboard shows the pedals from the front. Pressing them
-            # tilts the faces away from the viewer, so show that as foreshortening
-            # around the top hinge rather than a misleading left/right rotation.
+            pad_top = int(height * 0.24 + downward_travel)
+            # Front view: pressing the pedal foreshortens its face, while
+            # a small downward shift gives the impression of the plate swinging
+            # down instead of growing longer or leaning sideways.
             tilt_degrees = pressed * 32.0
-            # Invert the projection: the lower edge travels farther down
-            # from the fixed upper hinge as the pedal is pressed.
-            depth_projection = 1.0 / math.cos(math.radians(tilt_degrees))
+            depth_projection = math.cos(math.radians(tilt_degrees))
+            downward_travel = pressed * height * 0.065
 
             painter.save()
             painter.translate(center_x, pivot_y)
