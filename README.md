@@ -19,6 +19,7 @@ A Linux hardware monitor and force-feedback controller for the Logitech G27 Raci
 - Linux with the G27 recognized as an evdev input device.
 - Python 3.11 or newer.
 - [uv](https://docs.astral.sh/uv/).
+- PySide6 / Qt 6 for the graphical interface (installed by `uv sync`).
 - Permission to read the G27 event device.
 
 ## Run
