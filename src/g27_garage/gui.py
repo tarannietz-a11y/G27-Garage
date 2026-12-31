@@ -283,6 +283,135 @@ class SteeringGauge(QWidget):
         )
 
 
+class VirtualSteeringWheel(QWidget):
+    """Circular virtual G27 steering wheel with a 900-degree lock-to-lock range."""
+
+    TOTAL_RANGE_DEGREES = 900.0
+    HALF_RANGE_DEGREES = TOTAL_RANGE_DEGREES / 2.0
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.angle_degrees = 0.0
+        self.raw = 0
+        self.setMinimumSize(150, 205)
+        self.setToolTip(
+            "Virtual steering wheel: 900 degrees total, "
+            "from -450 degrees to +450 degrees."
+        )
+
+    def set_position(self, percent: float, raw: int) -> None:
+        clamped = max(-100.0, min(100.0, percent))
+        self.angle_degrees = (
+            clamped / 100.0 * self.HALF_RANGE_DEGREES
+        )
+        self.raw = raw
+        self.update()
+
+    def paintEvent(self, event: Any) -> None:
+        del event
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        width = self.width()
+        height = self.height()
+        cx = width / 2.0
+        cy = height * 0.43
+        radius = max(35.0, min(width * 0.34, height * 0.34))
+
+        # The tyre stays circular while its spokes and top marker rotate.
+        painter.setPen(QPen(QColor("#0b1017"), 24))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(
+            int(cx - radius),
+            int(cy - radius),
+            int(radius * 2),
+            int(radius * 2),
+        )
+        painter.setPen(QPen(QColor("#53677d"), 17))
+        painter.drawEllipse(
+            int(cx - radius),
+            int(cy - radius),
+            int(radius * 2),
+            int(radius * 2),
+        )
+        painter.setPen(QPen(QColor("#253345"), 3))
+        painter.drawEllipse(
+            int(cx - radius + 10),
+            int(cy - radius + 10),
+            int((radius - 10) * 2),
+            int((radius - 10) * 2),
+        )
+
+        painter.save()
+        painter.translate(cx, cy)
+        painter.rotate(self.angle_degrees)
+
+        # Three-spoke steering wheel structure.
+        spoke_pen = QPen(QColor("#91a4ba"), 15)
+        spoke_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(spoke_pen)
+        painter.drawLine(0, -8, 0, int(-radius + 14))
+        painter.drawLine(0, 7, int(-radius * 0.66), int(radius * 0.43))
+        painter.drawLine(0, 7, int(radius * 0.66), int(radius * 0.43))
+
+        # Coloured top marker makes the wheel's orientation easy to read.
+        marker_pen = QPen(QColor("#36c7a2"), 7)
+        marker_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        painter.setPen(marker_pen)
+        painter.drawLine(0, int(-radius - 1), 0, int(-radius + 16))
+
+        painter.setPen(QPen(QColor("#17212d"), 2))
+        painter.setBrush(QBrush(QColor("#26384b")))
+        hub_radius = max(16, int(radius * 0.30))
+        painter.drawEllipse(
+            -hub_radius,
+            -hub_radius,
+            hub_radius * 2,
+            hub_radius * 2,
+        )
+        painter.setPen(QPen(QColor("#36c7a2"), 2))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(
+            -hub_radius + 4,
+            -hub_radius + 4,
+            (hub_radius - 4) * 2,
+            (hub_radius - 4) * 2,
+        )
+
+        painter.setPen(QColor("#eaf3fb"))
+        painter.setFont(QFont("Inter", max(8, int(radius * 0.19)), QFont.Weight.Bold))
+        painter.drawText(
+            -hub_radius,
+            -hub_radius,
+            hub_radius * 2,
+            hub_radius * 2,
+            Qt.AlignmentFlag.AlignCenter,
+            "G27",
+        )
+        painter.restore()
+
+        painter.setPen(QColor("#f3f6fb"))
+        painter.setFont(QFont("Inter", 15, QFont.Weight.Bold))
+        painter.drawText(
+            0,
+            int(cy + radius + 17),
+            width,
+            23,
+            Qt.AlignmentFlag.AlignHCenter,
+            f"{self.angle_degrees:+.1f}°",
+        )
+        painter.setPen(QColor("#91a0b4"))
+        painter.setFont(QFont("Inter", 8, QFont.Weight.DemiBold))
+        painter.drawText(
+            0,
+            int(cy + radius + 37),
+            width,
+            18,
+            Qt.AlignmentFlag.AlignHCenter,
+            "900° LOCK-TO-LOCK",
+        )
+
+
 class PedalRow(QWidget):
     def __init__(self, name: str) -> None:
         super().__init__()
@@ -406,10 +535,16 @@ class GarageWindow(QMainWindow):
         first_row = QHBoxLayout()
         first_row.setSpacing(14)
 
-        steering_card, steering_layout = card("Steering · ABS_X")
+        steering_card, steering_layout = card("Steering · 900°")
+        steering_visuals = QHBoxLayout()
+        steering_visuals.setSpacing(5)
         self.steering_gauge = SteeringGauge()
-        steering_layout.addWidget(self.steering_gauge)
-        first_row.addWidget(steering_card, 1)
+        self.steering_gauge.setMinimumSize(150, 205)
+        self.virtual_steering_wheel = VirtualSteeringWheel()
+        steering_visuals.addWidget(self.steering_gauge, 1)
+        steering_visuals.addWidget(self.virtual_steering_wheel, 1)
+        steering_layout.addLayout(steering_visuals)
+        first_row.addWidget(steering_card, 3)
 
         pedals_card, pedals_layout = card("Pedals")
         self.pedal_rows: dict[str, PedalRow] = {}
@@ -418,7 +553,7 @@ class GarageWindow(QMainWindow):
             pedals_layout.addWidget(row)
             self.pedal_rows[name] = row
         pedals_layout.addStretch(1)
-        first_row.addWidget(pedals_card, 1)
+        first_row.addWidget(pedals_card, 2)
 
         layout.addLayout(first_row, 3)
 
@@ -629,6 +764,7 @@ class GarageWindow(QMainWindow):
             normalized = (value - info.min) / (info.max - info.min)
             percent = (normalized * 2.0 - 1.0) * 100.0
             self.steering_gauge.set_value(percent, value, self.autocenter_active)
+            self.virtual_steering_wheel.set_position(percent, value)
 
         for name, code in PEDALS:
             axis = abs_info.get(code)
