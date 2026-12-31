@@ -6,11 +6,11 @@ A live Linux hardware monitor for the Logitech G27 Racing Wheel. Built with Pyth
 
 - Finds the G27 by its stable /dev/input/by-id path, with USB vendor/product fallback.
 - Displays the steering axis with its reported raw range and normalized position.
-- Displays all three pedal axes as raw Linux axis codes. Pedal names are intentionally not guessed.
+- Displays the verified throttle, brake, and clutch axes with pressed percentages.
 - Displays the D-pad, every reported button, and the current H-pattern gear.
 - Detects neutral when no gear switch is active, and reverse as R.
 - Reads events without grabbing the device, so other applications can continue using it.
-- Offers an opt-in, brief 3% hardware autocenter check; normal dashboard startup does not enable force feedback.
+- Offers an opt-in, continuous 3% hardware autocenter mode while the dashboard is running.
 
 ## Requirements
 
@@ -33,15 +33,19 @@ Sync the project and run the dashboard:
 
 Use Ctrl+C to exit.
 
-## Force-feedback check
+## Force feedback: continuous autocenter
 
-The G27 reports `FF_CONSTANT` and `FF_AUTOCENTER`, but not `FF_SPRING`. The first test uses the wheel driver's built-in autocenter feature, which produces a restoring force that depends on steering deflection. It is intentionally limited to 3% for 2 seconds and asks for confirmation before starting. The setting is explicitly reset to zero afterward.
+The G27 reports `FF_CONSTANT` and `FF_AUTOCENTER`, but not `FF_SPRING`. G27 Garage uses the driver's built-in autocenter setting. This applies a restoring force that increases with steering deflection and continues for as long as the dashboard runs.
 
-Run the test separately from the dashboard:
+Start the dashboard with continuous autocenter:
 
-    uv run g27-garage --ffb-test
+    uv run g27-garage --autocenter
 
-Keep the wheel securely mounted and keep fingers and objects clear of its movement. Force feedback remains disabled during normal dashboard startup.
+The mode asks for confirmation and starts at a deliberately low 3% strength. It has no two-second timeout. Press Ctrl+C to exit; G27 Garage then explicitly sets autocenter back to zero. A normal `uv run g27-garage` starts with force feedback disabled.
+
+The steering panel marks the wheel as `CENTERED` whenever its reported position is within ±1% of the axis midpoint. This is a display tolerance; the spring remains active inside that range so it can return the wheel again after a small movement.
+
+Keep the wheel securely mounted and keep fingers and objects clear of its movement.
 
 ## Select a device manually
 
