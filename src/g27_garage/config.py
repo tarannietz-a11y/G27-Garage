@@ -68,7 +68,7 @@ def load_config(path: Path | None = None) -> AppConfig:
         raw = json.loads(target.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return AppConfig()
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ConfigError(f"Could not read configuration at {target}: {exc}") from exc
 
     if not isinstance(raw, dict):
