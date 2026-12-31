@@ -1,0 +1,347 @@
+from __future__ import annotations
+
+import argparse
+import asyncio
+from pathlib import Path
+from typing import Any
+
+from evdev import InputDevice, ecodes, list_devices
+from rich import box
+from rich.columns import Columns
+from rich.console import Console
+from rich.live import Live
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
+
+from . import __version__
+
+VENDOR_ID = 0x046D
+PRODUCT_ID = 0xC29B
+
+DEFAULT_DEVICE = Path(
+    "/dev/input/by-id/usb-046d_G27_Racing_Wheel-event-joystick"
+)
+
+STEERING_CODE = ecodes.ABS_X
+PEDAL_CODES = (
+    ecodes.ABS_Y,
+    ecodes.ABS_Z,
+    ecodes.ABS_RZ,
+)
+HAT_X_CODE = ecodes.ABS_HAT0X
+HAT_Y_CODE = ecodes.ABS_HAT0Y
+
+console = Console()
+
+
+def open_g27(requested_path: str | None = None) -> InputDevice:
+    """Open the G27, preferring its stable by-id path."""
+    candidates: list[str] = []
+
+    if requested_path:
+        candidates.append(requested_path)
+    else:
+        if DEFAULT_DEVICE.exists():
+            candidates.append(str(DEFAULT_DEVICE))
+        candidates.extend(list_devices())
+
+    seen: set[str] = set()
+    errors: list[str] = []
+
+    for path in candidates:
+        if path in seen:
+            continue
+        seen.add(path)
+
+        try:
+            device = InputDevice(path)
+        except (OSError, PermissionError) as exc:
+            errors.append(f"{path}: {exc}")
+            continue
+
+        if (
+            device.info.vendor == VENDOR_ID
+            and device.info.product == PRODUCT_ID
+        ):
+            return device
+
+        device.close()
+
+        if requested_path:
+            raise RuntimeError(
+                "The selected device is not a Logitech G27 "
+                f"(expected USB ID {VENDOR_ID:04x}:{PRODUCT_ID:04x})."
+            )
+
+    if errors and not candidates:
+        details = "; ".join(errors)
+        raise RuntimeError(f"Could not inspect input devices: {details}")
+
+    raise RuntimeError(
+        "G27 not found. Check the USB connection and read permissions "
+        "for the event device."
+    )
+
+
+def key_name(code: int) -> str:
+    """Return a readable Linux input name, preserving unknown key codes."""
+    name = ecodes.bytype.get(ecodes.EV_KEY, {}).get(code)
+
+    if isinstance(name, tuple):
+        # Linux sometimes publishes aliases for the same numeric code.
+        return name[-1]
+
+    if isinstance(name, str):
+        return name
+
+    return f"KEY_{code}"
+
+
+def build_state(device: InputDevice) -> dict[str, Any]:
+    """Build the initial state from the device's reported capabilities."""
+    abs_info = dict(
+        device.capabilities(absinfo=True).get(ecodes.EV_ABS, [])
+    )
+
+    return {
+        "abs_info": abs_info,
+        "axes": {
+            code: info.value
+            for code, info in abs_info.items()
+        },
+        "keys": {
+            code: False
+            for code in device.capabilities().get(ecodes.EV_KEY, [])
+        },
+        "hat_x": 0,
+        "hat_y": 0,
+    }
+
+
+def normalized_value(value: int, info: Any) -> float:
+    span = info.max - info.min
+    if span <= 0:
+        return 0.0
+    return (value - info.min) / span
+
+
+def make_steering_panel(state: dict[str, Any]) -> Panel:
+    info = state["abs_info"].get(STEERING_CODE)
+    if info is None:
+        return Panel("ABS_X is not reported by this device.", title="STEERING")
+
+    value = state["axes"].get(STEERING_CODE, info.value)
+    normalized = normalized_value(value, info)
+    percent = (normalized * 2.0) - 1.0
+    percent = max(-1.0, min(1.0, percent))
+
+    width = 34
+    marker = round((percent + 1.0) * 0.5 * width)
+    marker = max(0, min(width, marker))
+
+    meter = Text("L ", style="dim")
+    meter.append("━" * marker, style="cyan")
+    meter.append("●", style="bold bright_green")
+    meter.append("━" * (width - marker), style="cyan")
+    meter.append(" R", style="dim")
+
+    content = Table.grid(expand=True)
+    content.add_row(
+        Text(f"{percent * 100:+6.1f} %", style="bold", justify="center")
+    )
+    content.add_row(Text(meter, justify="center"))
+    content.add_row(
+        Text(
+            f"RAW {value}    RANGE {info.min} … {info.max}",
+            style="dim",
+            justify="center",
+        )
+    )
+
+    return Panel(content, title="STEERING · ABS_X", border_style="cyan")
+
+
+def make_pedals_panel(state: dict[str, Any]) -> Panel:
+    table = Table(
+        expand=True,
+        box=box.SIMPLE,
+        show_header=True,
+        header_style="bold",
+    )
+    table.add_column("AXIS")
+    table.add_column("RAW", justify="right")
+    table.add_column("POSITION", justify="right")
+
+    for code in PEDAL_CODES:
+        info = state["abs_info"].get(code)
+        if info is None:
+            continue
+
+        value = state["axes"].get(code, info.value)
+        percent = normalized_value(value, info) * 100.0
+        axis_name = ecodes.ABS.get(code, f"ABS_{code}")
+
+        table.add_row(
+            axis_name,
+            str(value),
+            f"{percent:5.1f} %",
+        )
+
+    if not table.rows:
+        table.add_row("No pedal axes reported", "—", "—")
+
+    return Panel(
+        table,
+        title="PEDAL AXES · RAW MAPPING",
+        border_style="yellow",
+    )
+
+
+def make_hat_panel(state: dict[str, Any]) -> Panel:
+    horizontal = {-1: "LEFT", 0: "CENTER", 1: "RIGHT"}
+    vertical = {-1: "UP", 0: "CENTER", 1: "DOWN"}
+
+    table = Table.grid(expand=True)
+    table.add_row("Horizontal", horizontal.get(state["hat_x"], "UNKNOWN"))
+    table.add_row("Vertical", vertical.get(state["hat_y"], "UNKNOWN"))
+
+    return Panel(table, title="D-PAD", border_style="magenta")
+
+
+def make_buttons_panel(state: dict[str, Any]) -> Panel:
+    table = Table.grid(expand=True, padding=(0, 1))
+    entries: list[Text] = []
+
+    for code, pressed in sorted(state["keys"].items()):
+        label = f"{code}: {key_name(code)}"
+        entry = Text(label)
+        entry.append("  ●" if pressed else "  ·",
+                     style="bold green" if pressed else "dim")
+        if not pressed:
+            entry.stylize("dim", 0, len(label))
+        entries.append(entry)
+
+    columns = 4
+    for start in range(0, len(entries), columns):
+        row = entries[start : start + columns]
+        while len(row) < columns:
+            row.append(Text(""))
+        table.add_row(*row)
+
+    if not entries:
+        table.add_row(Text("No buttons reported", style="dim"))
+
+    pressed_count = sum(state["keys"].values())
+    title = f"BUTTON MATRIX · {pressed_count} PRESSED"
+    return Panel(table, title=title, border_style="green")
+
+
+def render_dashboard(device: InputDevice, state: dict[str, Any]) -> Table:
+    header = Text(
+        f"G27 GARAGE  ·  v{__version__}",
+        style="bold bright_white",
+        justify="center",
+    )
+    subtitle = Text(
+        f"{device.name}  |  USB {device.info.vendor:04x}:{device.info.product:04x}",
+        style="dim",
+        justify="center",
+    )
+
+    heading = Table.grid(expand=True)
+    heading.add_row(header)
+    heading.add_row(subtitle)
+
+    layout = Table.grid(expand=True, padding=(0, 0))
+    layout.add_row(Panel(heading, border_style="green"))
+    layout.add_row(make_steering_panel(state))
+    layout.add_row(
+        Columns(
+            [make_pedals_panel(state), make_hat_panel(state)],
+            equal=True,
+            expand=True,
+        )
+    )
+    layout.add_row(make_buttons_panel(state))
+    return layout
+
+
+async def read_events(
+    device: InputDevice,
+    state: dict[str, Any],
+) -> None:
+    """Consume evdev events without exclusively grabbing the wheel."""
+    async for event in device.async_read_loop():
+        if event.type == ecodes.EV_ABS:
+            state["axes"][event.code] = event.value
+
+            if event.code == HAT_X_CODE:
+                state["hat_x"] = event.value
+            elif event.code == HAT_Y_CODE:
+                state["hat_y"] = event.value
+
+        elif event.type == ecodes.EV_KEY:
+            if event.code in state["keys"]:
+                # Values 1 and 2 mean press and repeat; 0 means release.
+                state["keys"][event.code] = event.value != 0
+
+
+async def run_dashboard(device: InputDevice) -> None:
+    state = build_state(device)
+    reader = asyncio.create_task(read_events(device, state))
+
+    try:
+        with Live(
+            render_dashboard(device, state),
+            console=console,
+            screen=True,
+            refresh_per_second=20,
+        ) as live:
+            while not reader.done():
+                live.update(render_dashboard(device, state))
+                await asyncio.sleep(0.05)
+
+        # Propagate a disconnect or read error from the event task.
+        await reader
+    finally:
+        if not reader.done():
+            reader.cancel()
+        await asyncio.gather(reader, return_exceptions=True)
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="g27-garage",
+        description="Live hardware monitor for the Logitech G27.",
+    )
+    parser.add_argument(
+        "--device",
+        help="event-device path (auto-detected by default)",
+    )
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    device: InputDevice | None = None
+
+    try:
+        device = open_g27(args.device)
+        console.print(
+            f"[green]G27 detected:[/green] {device.name} "
+            f"({device.path})"
+        )
+        asyncio.run(run_dashboard(device))
+    except KeyboardInterrupt:
+        console.print("\n[dim]G27 Garage stopped.[/dim]")
+    except (OSError, RuntimeError) as exc:
+        console.print(f"[bold red]G27 Garage error:[/bold red] {exc}")
+        raise SystemExit(1) from exc
+    finally:
+        if device is not None:
+            device.close()
+
+
+if __name__ == "__main__":
+    main()
