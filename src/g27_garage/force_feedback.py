@@ -1,56 +1,49 @@
 from __future__ import annotations
 
-import time
-
 from evdev import InputDevice, ecodes
-from rich.console import Console
 
-# Keep the first hardware test deliberately gentle and brief.
-TEST_STRENGTH_PERCENT = 3
-TEST_DURATION_SECONDS = 2.0
-MAX_TEST_STRENGTH_PERCENT = 3
+# The first continuous mode uses a deliberately low fixed strength.
+AUTOCENTER_STRENGTH_PERCENT = 3
+CENTER_TOLERANCE_PERCENT = 1.0
 
 
-def run_autocenter_test(device: InputDevice) -> None:
-    """Run a brief, low-strength hardware autocenter check, then disable it."""
-    ff_codes = device.capabilities().get(ecodes.EV_FF, [])
+def _write_autocenter(device: InputDevice, strength_percent: int) -> None:
+    if ecodes.FF_AUTOCENTER not in device.capabilities().get(ecodes.EV_FF, []):
+        raise RuntimeError("The G27 does not report FF_AUTOCENTER support.")
 
-    if ecodes.FF_AUTOCENTER not in ff_codes:
-        raise RuntimeError(
-            "The G27 does not report FF_AUTOCENTER support."
-        )
+    if not 0 <= strength_percent <= 100:
+        raise ValueError("Autocenter strength must be between 0 and 100 percent.")
 
-    strength = min(
-        max(TEST_STRENGTH_PERCENT, 0),
-        MAX_TEST_STRENGTH_PERCENT,
-    )
-    value = round(0xFFFF * strength / 100)
-
-    console = Console()
-    console.print(
-        "[bold yellow]Force-feedback check[/bold yellow]\n"
-        f"Autocenter strength: {strength}% for "
-        f"{TEST_DURATION_SECONDS:.1f} seconds."
-    )
-    console.print(
-        "Place the wheel securely on a stable surface. "
-        "Keep fingers and objects clear of the wheel's movement."
-    )
-    console.input("[dim]Press Enter to start the brief test, or Ctrl+C to cancel.[/dim]")
+    value = round(0xFFFF * strength_percent / 100)
 
     try:
         device.write(ecodes.EV_FF, ecodes.FF_AUTOCENTER, value)
         device.syn()
-        time.sleep(TEST_DURATION_SECONDS)
-    finally:
-        # FF_AUTOCENTER is a device setting, so explicitly return it to zero.
+    except Exception:
+        # If enabling fails partway through, make a best-effort attempt to
+        # leave the wheel's autocenter setting disabled.
         try:
             device.write(ecodes.EV_FF, ecodes.FF_AUTOCENTER, 0)
             device.syn()
-            console.print("[green]Autocenter disabled.[/green]")
-        except OSError as exc:
-            console.print(
-                "[bold red]Could not reset autocenter to zero:[/bold red] "
-                f"{exc}"
-            )
-            raise
+        except OSError:
+            pass
+        raise
+
+
+def enable_autocenter(
+    device: InputDevice,
+    strength_percent: int = AUTOCENTER_STRENGTH_PERCENT,
+) -> None:
+    """Enable the G27's built-in centering force until explicitly disabled."""
+    if not 1 <= strength_percent <= 5:
+        raise ValueError(
+            "For this initial implementation, autocenter strength must be "
+            "between 1 and 5 percent."
+        )
+
+    _write_autocenter(device, strength_percent)
+
+
+def disable_autocenter(device: InputDevice) -> None:
+    """Explicitly disable the G27's built-in centering force."""
+    _write_autocenter(device, 0)
