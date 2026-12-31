@@ -403,7 +403,7 @@ class VirtualSteeringWheel(QWidget):
 class PedalAssembly(QWidget):
     """Live, painted front view of the three G27 pedals."""
 
-    NAMES = ("THROTTLE", "BRAKE", "CLUTCH")
+    NAMES = ("CLUTCH", "BRAKE", "THROTTLE")
     LABELS = {
         "THROTTLE": "GAS",
         "BRAKE": "BRAKE",
@@ -459,7 +459,8 @@ class PedalAssembly(QWidget):
             pad_width = int(min(54.0, cell_width * 0.48) * self.WIDTH_FACTORS[name])
             pad_height = int(height * 0.31)
             pad_top = int(height * (0.24 + pressed * 0.045))
-            rotation = -pressed * 18.0
+            # In this side-profile view, the pedal swings back (left) as it is pressed.
+            rotation = pressed * 18.0
 
             painter.save()
             painter.translate(center_x, pivot_y)
