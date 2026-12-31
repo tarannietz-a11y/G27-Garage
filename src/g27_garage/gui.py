@@ -459,12 +459,15 @@ class PedalAssembly(QWidget):
             pad_width = int(min(54.0, cell_width * 0.48) * self.WIDTH_FACTORS[name])
             pad_height = int(height * 0.31)
             pad_top = int(height * (0.24 + pressed * 0.045))
-            # In this side-profile view, the pedal swings back (left) as it is pressed.
-            rotation = pressed * 18.0
+            # The dashboard shows the pedals from the front. Pressing them
+            # tilts the faces away from the viewer, so show that as foreshortening
+            # around the top hinge rather than a misleading left/right rotation.
+            tilt_degrees = pressed * 32.0
+            depth_projection = math.cos(math.radians(tilt_degrees))
 
             painter.save()
             painter.translate(center_x, pivot_y)
-            painter.rotate(rotation)
+            painter.scale(1.0, depth_projection)
 
             # Steel linkage from the pivot to the aluminium pedal face.
             linkage_pen = QPen(QColor("#71849a"), 7)
