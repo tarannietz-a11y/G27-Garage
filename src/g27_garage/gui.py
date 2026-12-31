@@ -458,7 +458,7 @@ class PedalAssembly(QWidget):
             pressed = self.percent[name] / 100.0
             pad_width = int(min(54.0, cell_width * 0.48) * self.WIDTH_FACTORS[name])
             pad_height = int(height * 0.31)
-            pad_top = int(height * 0.24)
+            pad_top = int(height * (0.24 + pressed * 0.045))
             rotation = -pressed * 18.0
 
             painter.save()
@@ -474,7 +474,7 @@ class PedalAssembly(QWidget):
             painter.drawLine(-2, 9, -2, pad_top + 5)
 
             # Shadow underneath the brushed-metal pedal plate.
-            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setPen(QPen(Qt.PenStyle.NoPen))
             painter.setBrush(QColor("#080d13"))
             painter.drawRoundedRect(
                 -pad_width // 2 + 3, pad_top + 4, pad_width, pad_height, 8, 8
@@ -508,7 +508,7 @@ class PedalAssembly(QWidget):
             painter.setBrush(QColor("#8da0b4"))
             painter.drawEllipse(-7, -7, 14, 14)
             painter.setBrush(QColor("#36c7a2"))
-            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setPen(QPen(Qt.PenStyle.NoPen))
             painter.drawEllipse(-3, -3, 6, 6)
             painter.restore()
 
@@ -517,7 +517,7 @@ class PedalAssembly(QWidget):
             painter.setFont(QFont("Inter", 8, QFont.Weight.Bold))
             painter.drawText(
                 int(center_x - cell_width / 2),
-                int(height * 0.87),
+                int(height * 0.82),
                 int(cell_width),
                 14,
                 Qt.AlignmentFlag.AlignHCenter,
@@ -527,7 +527,7 @@ class PedalAssembly(QWidget):
             painter.setFont(QFont("Inter", 10, QFont.Weight.Bold))
             painter.drawText(
                 int(center_x - cell_width / 2),
-                int(height * 0.97),
+                int(height * 0.92),
                 int(cell_width),
                 14,
                 Qt.AlignmentFlag.AlignHCenter,
