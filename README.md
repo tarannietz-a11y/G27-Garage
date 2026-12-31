@@ -10,6 +10,7 @@ A live Linux hardware monitor for the Logitech G27 Racing Wheel. Built with Pyth
 - Displays the D-pad, every reported button, and the current H-pattern gear.
 - Detects neutral when no gear switch is active, and reverse as R.
 - Reads events without grabbing the device, so other applications can continue using it.
+- Offers an opt-in, brief 3% hardware autocenter check; normal dashboard startup does not enable force feedback.
 
 ## Requirements
 
@@ -31,6 +32,16 @@ Sync the project and run the dashboard:
     uv run g27-garage
 
 Use Ctrl+C to exit.
+
+## Force-feedback check
+
+The G27 reports `FF_CONSTANT` and `FF_AUTOCENTER`, but not `FF_SPRING`. The first test uses the wheel driver's built-in autocenter feature, which produces a restoring force that depends on steering deflection. It is intentionally limited to 3% for 2 seconds and asks for confirmation before starting. The setting is explicitly reset to zero afterward.
+
+Run the test separately from the dashboard:
+
+    uv run g27-garage --ffb-test
+
+Keep the wheel securely mounted and keep fingers and objects clear of its movement. Force feedback remains disabled during normal dashboard startup.
 
 ## Select a device manually
 
