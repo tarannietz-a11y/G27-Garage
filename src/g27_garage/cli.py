@@ -628,9 +628,31 @@ async def run_dashboard(
 
 
 def parse_args() -> argparse.Namespace:
+    epilog = """\
+Examples:
+  g27-garage                         Start the terminal dashboard
+  g27-garage --autocenter            Enable auto-center for this run
+  g27-garage --no-autocenter         Disable auto-center for this run
+  g27-garage --enable-autocenter-default
+                                     Save auto-center as enabled at startup
+  g27-garage --disable-autocenter-default
+                                     Save auto-center as disabled at startup
+  g27-garage --show-config           Show the saved preferences
+  g27-garage-gui                     Start the graphical Qt interface
+
+Saved settings (~/.config/g27-garage/config.json):
+  autocenter_enabled                 Start with auto-center enabled (true/false)
+  autocenter_strength_percent        Auto-center strength from 1 to 100
+
+The live strength control is saved automatically. Use the GUI slider or the
+terminal dashboard's Left/Right arrows, -/+, number keys 1-9, or 0 for 100%.
+A warning is shown at 67% and above; the slider remains adjustable.
+"""
     parser = argparse.ArgumentParser(
         prog="g27-garage",
-        description="Live hardware monitor for the Logitech G27.",
+        description="Live hardware monitor and force-feedback controller for the Logitech G27.",
+        epilog=epilog,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--device",
@@ -663,7 +685,6 @@ def parse_args() -> argparse.Namespace:
         help="print the saved configuration path and values, then exit",
     )
     return parser.parse_args()
-
 
 def main() -> None:
     args = parse_args()
