@@ -15,7 +15,12 @@ from rich.table import Table
 from rich.text import Text
 
 from . import __version__
-from .force_feedback import run_autocenter_test
+from .force_feedback import (
+    AUTOCENTER_STRENGTH_PERCENT,
+    CENTER_TOLERANCE_PERCENT,
+    disable_autocenter,
+    enable_autocenter,
+)
 
 VENDOR_ID = 0x046D
 PRODUCT_ID = 0xC29B
@@ -141,7 +146,10 @@ def normalized_value(value: int, info: Any) -> float:
     return (value - info.min) / span
 
 
-def make_steering_panel(state: dict[str, Any]) -> Panel:
+def make_steering_panel(
+    state: dict[str, Any],
+    autocenter_enabled: bool = False,
+) -> Panel:
     info = state["abs_info"].get(STEERING_CODE)
     if info is None:
         return Panel("ABS_X is not reported by this device.", title="STEERING")
@@ -173,6 +181,14 @@ def make_steering_panel(state: dict[str, Any]) -> Panel:
             justify="center",
         )
     )
+
+    if abs(percent * 100.0) <= CENTER_TOLERANCE_PERCENT:
+        center_label = Text("CENTERED · within ±1%", style="bold green")
+    elif autocenter_enabled:
+        center_label = Text("RETURNING TO CENTER", style="bold yellow")
+    else:
+        center_label = Text("AUTOCENTER OFF", style="dim")
+    content.add_row(center_label)
 
     return Panel(content, title="STEERING · ABS_X", border_style="cyan")
 
@@ -293,7 +309,11 @@ def make_buttons_panel(state: dict[str, Any]) -> Panel:
     return Panel(table, title=title, border_style="green")
 
 
-def render_dashboard(device: InputDevice, state: dict[str, Any]) -> Table:
+def render_dashboard(
+    device: InputDevice,
+    state: dict[str, Any],
+    autocenter_enabled: bool = False,
+) -> Table:
     header = Text(
         f"G27 GARAGE  ·  v{__version__}",
         style="bold bright_white",
@@ -308,10 +328,18 @@ def render_dashboard(device: InputDevice, state: dict[str, Any]) -> Table:
     heading = Table.grid(expand=True)
     heading.add_row(header)
     heading.add_row(subtitle)
+    if autocenter_enabled:
+        heading.add_row(
+            Text(
+                f"AUTO-CENTER ACTIVE · {AUTOCENTER_STRENGTH_PERCENT}%",
+                style="bold green",
+                justify="center",
+            )
+        )
 
     layout = Table.grid(expand=True, padding=(0, 0))
     layout.add_row(Panel(heading, border_style="green"))
-    layout.add_row(make_steering_panel(state))
+    layout.add_row(make_steering_panel(state, autocenter_enabled))
     layout.add_row(
         Columns(
             [
@@ -347,27 +375,48 @@ async def read_events(
                 state["keys"][event.code] = event.value != 0
 
 
-async def run_dashboard(device: InputDevice) -> None:
+async def run_dashboard(
+    device: InputDevice,
+    autocenter_enabled: bool = False,
+) -> None:
     state = build_state(device)
-    reader = asyncio.create_task(read_events(device, state))
+    reader: asyncio.Task[None] | None = None
+    autocenter_active = False
 
     try:
+        if autocenter_enabled:
+            enable_autocenter(device, AUTOCENTER_STRENGTH_PERCENT)
+            autocenter_active = True
+            console.print(
+                f"[green]Autocenter active at {AUTOCENTER_STRENGTH_PERCENT}%.[/green] "
+                "It stays active until G27 Garage exits."
+            )
+
+        reader = asyncio.create_task(read_events(device, state))
+
         with Live(
-            render_dashboard(device, state),
+            render_dashboard(device, state, autocenter_active),
             console=console,
             screen=True,
             refresh_per_second=20,
         ) as live:
             while not reader.done():
-                live.update(render_dashboard(device, state))
+                live.update(
+                    render_dashboard(device, state, autocenter_active)
+                )
                 await asyncio.sleep(0.05)
 
         # Propagate a disconnect or read error from the event task.
         await reader
     finally:
-        if not reader.done():
-            reader.cancel()
-        await asyncio.gather(reader, return_exceptions=True)
+        if reader is not None:
+            if not reader.done():
+                reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+
+        if autocenter_active:
+            disable_autocenter(device)
+            console.print("\\n[green]Autocenter disabled.[/green]")
 
 
 def parse_args() -> argparse.Namespace:
@@ -380,9 +429,9 @@ def parse_args() -> argparse.Namespace:
         help="event-device path (auto-detected by default)",
     )
     parser.add_argument(
-        "--ffb-test",
+        "--autocenter",
         action="store_true",
-        help="run a brief, low-strength autocenter test, then disable it",
+        help="keep the G27's low-strength centering force active until exit",
     )
     return parser.parse_args()
 
@@ -397,10 +446,23 @@ def main() -> None:
             f"[green]G27 detected:[/green] {device.name} "
             f"({device.path})"
         )
-        if args.ffb_test:
-            run_autocenter_test(device)
-        else:
-            asyncio.run(run_dashboard(device))
+        if args.autocenter:
+            console.print(
+                "[yellow]The wheel will apply a gentle 3% centering force "
+                "while this dashboard is running.[/yellow]"
+            )
+            console.print(
+                "Secure the wheel mount and keep fingers and objects clear "
+                "of the wheel movement."
+            )
+            confirmed = console.input("Enable continuous autocenter? [y/N]: ")
+            if confirmed.strip().lower() not in {"y", "yes", "j", "ja"}:
+                console.print("[dim]Autocenter not enabled.[/dim]")
+                return
+
+        asyncio.run(
+            run_dashboard(device, autocenter_enabled=args.autocenter)
+        )
     except KeyboardInterrupt:
         console.print("\n[dim]G27 Garage stopped.[/dim]")
     except (OSError, RuntimeError) as exc:
