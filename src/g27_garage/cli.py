@@ -15,6 +15,7 @@ from rich.table import Table
 from rich.text import Text
 
 from . import __version__
+from .force_feedback import run_autocenter_test
 
 VENDOR_ID = 0x046D
 PRODUCT_ID = 0xC29B
@@ -378,6 +379,11 @@ def parse_args() -> argparse.Namespace:
         "--device",
         help="event-device path (auto-detected by default)",
     )
+    parser.add_argument(
+        "--ffb-test",
+        action="store_true",
+        help="run a brief, low-strength autocenter test, then disable it",
+    )
     return parser.parse_args()
 
 
@@ -391,7 +397,10 @@ def main() -> None:
             f"[green]G27 detected:[/green] {device.name} "
             f"({device.path})"
         )
-        asyncio.run(run_dashboard(device))
+        if args.ffb_test:
+            run_autocenter_test(device)
+        else:
+            asyncio.run(run_dashboard(device))
     except KeyboardInterrupt:
         console.print("\n[dim]G27 Garage stopped.[/dim]")
     except (OSError, RuntimeError) as exc:
