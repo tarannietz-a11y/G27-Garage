@@ -29,6 +29,18 @@ PEDAL_CODES = (
     ecodes.ABS_Z,
     ecodes.ABS_RZ,
 )
+
+# G27 H-pattern shifter: these buttons stay active while a gear is selected.
+GEAR_CODES = {
+    1: 300,
+    2: 301,
+    3: 302,
+    4: 303,
+    5: 704,
+    6: 705,
+    -1: 710,  # Reverse
+}
+
 HAT_X_CODE = ecodes.ABS_HAT0X
 HAT_Y_CODE = ecodes.ABS_HAT0Y
 
@@ -111,7 +123,7 @@ def build_state(device: InputDevice) -> dict[str, Any]:
             for code, info in abs_info.items()
         },
         "keys": {
-            code: False
+            code: code in device.active_keys()
             for code in device.capabilities().get(ecodes.EV_KEY, [])
         },
         "hat_x": 0,
@@ -198,6 +210,43 @@ def make_pedals_panel(state: dict[str, Any]) -> Panel:
     )
 
 
+
+def make_shifter_panel(state: dict[str, Any]) -> Panel:
+    """Display the currently selected H-pattern gear."""
+    active_gears = [
+        gear
+        for gear, code in GEAR_CODES.items()
+        if state["keys"].get(code, False)
+    ]
+
+    if len(active_gears) > 1:
+        gear_label = "MULTIPLE"
+        detail = "More than one gear switch is active"
+        style = "bold red"
+    elif not active_gears:
+        gear_label = "N"
+        detail = "NEUTRAL"
+        style = "bold bright_white"
+    else:
+        gear = active_gears[0]
+        gear_label = "R" if gear == -1 else str(gear)
+        detail = "REVERSE" if gear == -1 else f"GEAR {gear}"
+        style = "bold bright_green"
+
+    content = Table.grid(expand=True)
+    content.add_row(
+        Text(gear_label, style=style, justify="center")
+    )
+    content.add_row(
+        Text(detail, style="dim", justify="center")
+    )
+    return Panel(
+        content,
+        title="H-PATTERN SHIFTER",
+        border_style="green" if len(active_gears) <= 1 else "red",
+    )
+
+
 def make_hat_panel(state: dict[str, Any]) -> Panel:
     horizontal = {-1: "LEFT", 0: "CENTER", 1: "RIGHT"}
     vertical = {-1: "UP", 0: "CENTER", 1: "DOWN"}
@@ -258,7 +307,11 @@ def render_dashboard(device: InputDevice, state: dict[str, Any]) -> Table:
     layout.add_row(make_steering_panel(state))
     layout.add_row(
         Columns(
-            [make_pedals_panel(state), make_hat_panel(state)],
+            [
+                make_pedals_panel(state),
+                make_shifter_panel(state),
+                make_hat_panel(state),
+            ],
             equal=True,
             expand=True,
         )
