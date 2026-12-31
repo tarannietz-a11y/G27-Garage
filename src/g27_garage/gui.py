@@ -201,8 +201,8 @@ class SteeringGauge(QWidget):
         width = self.width()
         height = self.height()
         cx = width / 2
-        cy = height * 0.70
-        radius = min(width * 0.37, height * 0.58)
+        cy = height * 0.59
+        radius = min(width * 0.36, height * 0.40)
 
         arc = QPen(QColor("#2b3a4d"), 13)
         arc.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -212,27 +212,27 @@ class SteeringGauge(QWidget):
             int(cy - radius),
             int(radius * 2),
             int(radius * 2),
-            135 * 16,
-            270 * 16,
+            225 * 16,
+            -270 * 16,
         )
 
         active = QPen(QColor("#36c7a2"), 13)
         active.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(active)
-        span = int((self.percent + 100.0) / 200.0 * 270.0 * 16)
+        span = -int((self.percent + 100.0) / 200.0 * 270.0 * 16)
         painter.drawArc(
             int(cx - radius),
             int(cy - radius),
             int(radius * 2),
             int(radius * 2),
-            135 * 16,
+            225 * 16,
             span,
         )
 
         painter.setPen(QPen(QColor("#91a0b4"), 2))
         painter.setFont(QFont("Inter", 9, QFont.Weight.DemiBold))
         for value in (-100, -50, 0, 50, 100):
-            angle = (135.0 + (value + 100.0) / 200.0 * 270.0) * 3.1415926535 / 180.0
+            angle = (225.0 - (value + 100.0) / 200.0 * 270.0) * 3.1415926535 / 180.0
             inner = radius - 17
             outer = radius - 5
             x1 = cx + inner * math.cos(angle)
@@ -241,7 +241,7 @@ class SteeringGauge(QWidget):
             y2 = cy - outer * math.sin(angle)
             painter.drawLine(int(x1), int(y1), int(x2), int(y2))
 
-        angle = (135.0 + (self.percent + 100.0) / 200.0 * 270.0) * 3.1415926535 / 180.0
+        angle = (225.0 - (self.percent + 100.0) / 200.0 * 270.0) * 3.1415926535 / 180.0
         needle_radius = radius - 25
         nx = cx + needle_radius * math.cos(angle)
         ny = cy - needle_radius * math.sin(angle)
@@ -254,14 +254,14 @@ class SteeringGauge(QWidget):
         painter.setPen(QColor("#f3f6fb"))
         painter.setFont(QFont("Inter", 22, QFont.Weight.Bold))
         painter.drawText(
-            0, int(cy + 22), width, 34,
+            0, int(cy + 10), width, 34,
             Qt.AlignmentFlag.AlignHCenter,
             f"{self.percent:+.1f}%",
         )
         painter.setPen(QColor("#91a0b4"))
         painter.setFont(QFont("Inter", 9))
         painter.drawText(
-            0, int(cy + 48), width, 20,
+            0, int(cy + 37), width, 20,
             Qt.AlignmentFlag.AlignHCenter,
             f"RAW {self.raw}",
         )
@@ -277,7 +277,7 @@ class SteeringGauge(QWidget):
         painter.setPen(status_color)
         painter.setFont(QFont("Inter", 9, QFont.Weight.DemiBold))
         painter.drawText(
-            0, int(cy + 69), width, 20,
+            0, int(cy + 57), width, 20,
             Qt.AlignmentFlag.AlignHCenter,
             status,
         )
