@@ -24,10 +24,10 @@ DEFAULT_DEVICE = Path(
 )
 
 STEERING_CODE = ecodes.ABS_X
-PEDAL_CODES = (
-    ecodes.ABS_Y,
-    ecodes.ABS_Z,
-    ecodes.ABS_RZ,
+PEDALS = (
+    ("THROTTLE", ecodes.ABS_Z),
+    ("BRAKE", ecodes.ABS_RZ),
+    ("CLUTCH", ecodes.ABS_Y),
 )
 
 # G27 H-pattern shifter: these buttons stay active while a gear is selected.
@@ -183,31 +183,35 @@ def make_pedals_panel(state: dict[str, Any]) -> Panel:
         show_header=True,
         header_style="bold",
     )
-    table.add_column("AXIS")
+    table.add_column("PEDAL")
     table.add_column("RAW", justify="right")
-    table.add_column("POSITION", justify="right")
+    table.add_column("PRESSED", justify="right")
 
-    for code in PEDAL_CODES:
+    for name, code in PEDALS:
         info = state["abs_info"].get(code)
         if info is None:
+            table.add_row(name, "—", "Unavailable")
             continue
 
         value = state["axes"].get(code, info.value)
-        percent = normalized_value(value, info) * 100.0
-        axis_name = ecodes.ABS.get(code, f"ABS_{code}")
+        span = info.max - info.min
+        # The G27 pedal axes are inverted: released=max, fully pressed=min.
+        pressed = (
+            (info.max - value) / span * 100.0
+            if span > 0
+            else 0.0
+        )
+        pressed = max(0.0, min(100.0, pressed))
 
         table.add_row(
-            axis_name,
+            name,
             str(value),
-            f"{percent:5.1f} %",
+            f"{pressed:5.1f} %",
         )
-
-    if not table.rows:
-        table.add_row("No pedal axes reported", "—", "—")
 
     return Panel(
         table,
-        title="PEDAL AXES · RAW MAPPING",
+        title="PEDALS · PRESSURE",
         border_style="yellow",
     )
 
