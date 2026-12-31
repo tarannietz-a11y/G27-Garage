@@ -7,7 +7,7 @@ from typing import Any
 from evdev import InputDevice
 
 from PySide6.QtCore import Qt, QTimer, QSocketNotifier
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
-    QProgressBar,
     QSlider,
     QStackedWidget,
     QVBoxLayout,
@@ -131,17 +130,6 @@ QSlider::handle:horizontal {
     margin: -6px 0;
     border-radius: 9px;
     border: 2px solid #36c7a2;
-}
-QProgressBar {
-    background: #283647;
-    border: 0;
-    border-radius: 5px;
-    height: 11px;
-    text-align: center;
-}
-QProgressBar::chunk {
-    background: #36c7a2;
-    border-radius: 5px;
 }
 QCheckBox { spacing: 9px; color: #e8edf5; font-weight: 600; }
 QCheckBox::indicator {
@@ -412,27 +400,139 @@ class VirtualSteeringWheel(QWidget):
         )
 
 
-class PedalRow(QWidget):
-    def __init__(self, name: str) -> None:
-        super().__init__()
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        self.name_label = QLabel(name)
-        self.name_label.setMinimumWidth(82)
-        self.value_label = QLabel("0%")
-        self.value_label.setMinimumWidth(42)
-        self.value_label.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.bar = QProgressBar()
-        self.bar.setRange(0, 100)
-        self.bar.setTextVisible(False)
-        row.addWidget(self.name_label)
-        row.addWidget(self.bar, 1)
-        row.addWidget(self.value_label)
+class PedalAssembly(QWidget):
+    """Live, painted front view of the three G27 pedals."""
 
-    def set_percent(self, percent: float) -> None:
-        value = max(0, min(100, round(percent)))
-        self.bar.setValue(value)
-        self.value_label.setText(f"{value}%")
+    NAMES = ("THROTTLE", "BRAKE", "CLUTCH")
+    LABELS = {
+        "THROTTLE": "GAS",
+        "BRAKE": "BRAKE",
+        "CLUTCH": "CLUTCH",
+    }
+    WIDTH_FACTORS = {
+        "THROTTLE": 0.72,
+        "BRAKE": 1.0,
+        "CLUTCH": 1.0,
+    }
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.percent = {name: 0.0 for name in self.NAMES}
+        self.setMinimumSize(300, 185)
+        self.setToolTip(
+            "Live G27 pedals. Each pedal moves with its physical input axis."
+        )
+
+    def set_percent(self, name: str, percent: float) -> None:
+        if name not in self.percent:
+            return
+        self.percent[name] = max(0.0, min(100.0, percent))
+        self.update()
+
+    def paintEvent(self, event: Any) -> None:
+        del event
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        width = self.width()
+        height = self.height()
+        cell_width = width / 3.0
+        platform_top = int(height * 0.77)
+
+        # Shared footplate and upper mounting rail.
+        painter.setPen(QPen(QColor("#263548"), 1))
+        painter.setBrush(QColor("#111923"))
+        painter.drawRoundedRect(
+            9, platform_top, width - 18, max(12, int(height * 0.09)), 9, 9
+        )
+        painter.setPen(QPen(QColor("#40536a"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(20, platform_top + 5, width - 20, platform_top + 5)
+
+        rail_y = int(height * 0.12)
+        painter.setPen(QPen(QColor("#34465b"), 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        painter.drawLine(int(cell_width * 0.35), rail_y, int(width - cell_width * 0.35), rail_y)
+
+        for index, name in enumerate(self.NAMES):
+            center_x = cell_width * (index + 0.5)
+            pivot_y = int(height * 0.19)
+            pressed = self.percent[name] / 100.0
+            pad_width = int(min(54.0, cell_width * 0.48) * self.WIDTH_FACTORS[name])
+            pad_height = int(height * 0.31)
+            pad_top = int(height * 0.24)
+            rotation = -pressed * 18.0
+
+            painter.save()
+            painter.translate(center_x, pivot_y)
+            painter.rotate(rotation)
+
+            # Steel linkage from the pivot to the aluminium pedal face.
+            linkage_pen = QPen(QColor("#71849a"), 7)
+            linkage_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(linkage_pen)
+            painter.drawLine(0, 5, 0, pad_top + 8)
+            painter.setPen(QPen(QColor("#aab8c8"), 2))
+            painter.drawLine(-2, 9, -2, pad_top + 5)
+
+            # Shadow underneath the brushed-metal pedal plate.
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#080d13"))
+            painter.drawRoundedRect(
+                -pad_width // 2 + 3, pad_top + 4, pad_width, pad_height, 8, 8
+            )
+
+            metal = QLinearGradient(0.0, float(pad_top), 0.0, float(pad_top + pad_height))
+            metal.setColorAt(0.0, QColor("#c6d0dc"))
+            metal.setColorAt(0.45, QColor("#8798aa"))
+            metal.setColorAt(1.0, QColor("#536579"))
+            painter.setBrush(metal)
+            painter.setPen(QPen(QColor("#dce5ef"), 1.4))
+            painter.drawRoundedRect(
+                -pad_width // 2, pad_top, pad_width, pad_height, 8, 8
+            )
+
+            # Three dark grip ribs across each pedal face.
+            rib_pen = QPen(QColor("#263443"), 3)
+            rib_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(rib_pen)
+            for rib_y in (
+                pad_top + int(pad_height * 0.28),
+                pad_top + int(pad_height * 0.50),
+                pad_top + int(pad_height * 0.72),
+            ):
+                painter.drawLine(
+                    -pad_width // 2 + 7, rib_y, pad_width // 2 - 7, rib_y
+                )
+
+            # Pivot cap.
+            painter.setPen(QPen(QColor("#111923"), 2))
+            painter.setBrush(QColor("#8da0b4"))
+            painter.drawEllipse(-7, -7, 14, 14)
+            painter.setBrush(QColor("#36c7a2"))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawEllipse(-3, -3, 6, 6)
+            painter.restore()
+
+            label_color = QColor("#72e0bf") if pressed > 0.01 else QColor("#a9bad0")
+            painter.setPen(label_color)
+            painter.setFont(QFont("Inter", 8, QFont.Weight.Bold))
+            painter.drawText(
+                int(center_x - cell_width / 2),
+                int(height * 0.87),
+                int(cell_width),
+                14,
+                Qt.AlignmentFlag.AlignHCenter,
+                self.LABELS[name],
+            )
+            painter.setPen(QColor("#f3f6fb"))
+            painter.setFont(QFont("Inter", 10, QFont.Weight.Bold))
+            painter.drawText(
+                int(center_x - cell_width / 2),
+                int(height * 0.97),
+                int(cell_width),
+                14,
+                Qt.AlignmentFlag.AlignHCenter,
+                f"{round(self.percent[name]):d}%",
+            )
 
 
 class GarageWindow(QMainWindow):
@@ -547,11 +647,8 @@ class GarageWindow(QMainWindow):
         first_row.addWidget(steering_card, 3)
 
         pedals_card, pedals_layout = card("Pedals")
-        self.pedal_rows: dict[str, PedalRow] = {}
-        for name, _code in PEDALS:
-            row = PedalRow(name.title())
-            pedals_layout.addWidget(row)
-            self.pedal_rows[name] = row
+        self.pedal_assembly = PedalAssembly()
+        pedals_layout.addWidget(self.pedal_assembly, 1)
         pedals_layout.addStretch(1)
         first_row.addWidget(pedals_card, 2)
 
@@ -773,7 +870,7 @@ class GarageWindow(QMainWindow):
             raw = self.state["axes"].get(code, axis.value)
             span = axis.max - axis.min
             pressed = (axis.max - raw) / span * 100.0 if span > 0 else 0.0
-            self.pedal_rows[name].set_percent(pressed)
+            self.pedal_assembly.set_percent(name, pressed)
 
         active_gears = [
             gear for gear, code in GEAR_CODES.items()
