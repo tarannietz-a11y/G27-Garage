@@ -233,7 +233,7 @@ def make_autocenter_panel(
             justify="center",
         )
     )
-    content.add_row(Text(meter, justify="center"))
+    content.add_row(meter)
     content.add_row(
         Text(
             "← / → or - / + to adjust · press 1–5 to set directly",
