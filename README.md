@@ -2,7 +2,7 @@
 
 A Linux hardware monitor and force-feedback controller for the Logitech G27 Racing Wheel. Built with Python, uv, python-evdev, Rich, and PySide6 / Qt 6.
 
-## Features in 0.3.0
+## Features in 0.3.1
 
 - Finds the G27 by its stable /dev/input/by-id path, with USB vendor/product fallback.
 - Displays the steering axis with its reported raw range and normalized position.
@@ -12,6 +12,7 @@ A Linux hardware monitor and force-feedback controller for the Logitech G27 Raci
 - Reads events without grabbing the device, so other applications can continue using it.
 - Offers an opt-in, continuous hardware autocenter mode with an interactive 1–100% strength slider and a warning from 67%.
 - Includes a Qt desktop GUI with live steering, pedal, gear, and force-feedback controls.
+- Draws a circular virtual steering wheel that rotates through 900° lock-to-lock (−450° to +450°), with a live angle readout.
 - Saves user preferences and restores them on subsequent launches.
 
 ## Requirements
