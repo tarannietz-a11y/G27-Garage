@@ -1,16 +1,18 @@
 [project]
 name = "g27-garage"
-version = "0.2.0"
+version = "0.3.0"
 description = "Hardware monitor and force-feedback controller for the Logitech G27 on Linux."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "evdev>=1.9.2",
     "rich>=13.7.0",
+    "PySide6>=6.10.0",
 ]
 
 [project.scripts]
 g27-garage = "g27_garage.cli:main"
+g27-garage-gui = "g27_garage.gui:main"
 
 [build-system]
 requires = ["hatchling"]
