@@ -416,7 +416,7 @@ async def run_dashboard(
 
         if autocenter_active:
             disable_autocenter(device)
-            console.print("\\n[green]Autocenter disabled.[/green]")
+            console.print("\n[green]Autocenter disabled.[/green]")
 
 
 def parse_args() -> argparse.Namespace:
