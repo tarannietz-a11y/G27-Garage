@@ -47,6 +47,30 @@ The steering panel marks the wheel as `CENTERED` whenever its reported position 
 
 Keep the wheel securely mounted and keep fingers and objects clear of its movement.
 
+## Saved settings
+
+G27 Garage stores user preferences in:
+
+    ~/.config/g27-garage/config.json
+
+If `XDG_CONFIG_HOME` is set, that directory is used instead. The configuration stores the last-used autocenter strength and whether autocenter should start by default. The initial defaults are 20% strength and autocenter disabled at startup.
+
+Changes made with the live strength controls are saved immediately. The file is written atomically and is kept private to the current user.
+
+Set the default startup mode:
+
+    uv run g27-garage --enable-autocenter-default
+    uv run g27-garage --disable-autocenter-default
+
+These commands save the preference and launch the dashboard in the selected mode. To override the saved preference for only one launch, use:
+
+    uv run g27-garage --autocenter
+    uv run g27-garage --no-autocenter
+
+Inspect the saved settings without opening the wheel:
+
+    uv run g27-garage --show-config
+
 ## Select a device manually
 
 The default device is:
