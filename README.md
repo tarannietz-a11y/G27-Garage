@@ -46,14 +46,14 @@ The program verifies the Logitech USB vendor and G27 product IDs before opening 
 
 ## Input mapping
 
-The initial monitor deliberately reports pedal axes without assigning gas, brake, or clutch. Their physical mapping and direction should be confirmed through a dedicated calibration step.
+The G27 pedal axes are inverted: when released they report the maximum raw value (255), and when fully pressed they report the minimum (0). The dashboard converts this to an intuitive pressed percentage: 0% means released and 100% means fully pressed. The verified mapping is throttle ABS_Z, brake ABS_RZ, and clutch ABS_Y.
 
 | Input | Linux event code |
 | --- | --- |
 | Steering | ABS_X |
-| Pedal axis 1 | ABS_Y |
-| Pedal axis 2 | ABS_Z |
-| Pedal axis 3 | ABS_RZ |
+| Throttle (gas) | ABS_Z |
+| Brake | ABS_RZ |
+| Clutch | ABS_Y |
 | D-pad horizontal | ABS_HAT0X |
 | D-pad vertical | ABS_HAT0Y |
 
