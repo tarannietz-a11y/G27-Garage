@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from evdev import InputDevice, ecodes
 
-# Keep the initial interactive range deliberately gentle.
-AUTOCENTER_STRENGTH_PERCENT = 3
+# Moderate default; the operator can adjust this live from the dashboard.
+AUTOCENTER_STRENGTH_PERCENT = 20
 MIN_AUTOCENTER_STRENGTH_PERCENT = 1
-MAX_AUTOCENTER_STRENGTH_PERCENT = 5
+MAX_AUTOCENTER_STRENGTH_PERCENT = 100
+AUTOCENTER_WARNING_PERCENT = 67
 CENTER_TOLERANCE_PERCENT = 1.0
 
 
@@ -35,7 +36,7 @@ def set_autocenter_strength(
     device: InputDevice,
     strength_percent: int,
 ) -> None:
-    """Set the active autocenter strength within the guarded 1–5% range."""
+    """Set the active autocenter strength from 1 to 100 percent."""
     if not MIN_AUTOCENTER_STRENGTH_PERCENT <= strength_percent <= MAX_AUTOCENTER_STRENGTH_PERCENT:
         raise ValueError(
             "Autocenter strength must be between "
