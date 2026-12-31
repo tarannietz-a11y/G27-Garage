@@ -463,7 +463,9 @@ class PedalAssembly(QWidget):
             # tilts the faces away from the viewer, so show that as foreshortening
             # around the top hinge rather than a misleading left/right rotation.
             tilt_degrees = pressed * 32.0
-            depth_projection = math.cos(math.radians(tilt_degrees))
+            # Invert the projection: the lower edge travels farther down
+            # from the fixed upper hinge as the pedal is pressed.
+            depth_projection = 1.0 / math.cos(math.radians(tilt_degrees))
 
             painter.save()
             painter.translate(center_x, pivot_y)
