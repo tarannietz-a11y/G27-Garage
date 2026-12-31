@@ -182,12 +182,12 @@ def make_steering_panel(
         )
     )
 
-    if abs(percent * 100.0) <= CENTER_TOLERANCE_PERCENT:
-        center_label = Text("CENTERED · within ±1%", style="bold green")
-    elif autocenter_enabled:
-        center_label = Text("RETURNING TO CENTER", style="bold yellow")
-    else:
+    if not autocenter_enabled:
         center_label = Text("AUTOCENTER OFF", style="dim")
+    elif abs(percent * 100.0) <= CENTER_TOLERANCE_PERCENT:
+        center_label = Text("CENTERED · within ±1%", style="bold green")
+    else:
+        center_label = Text("RETURNING TO CENTER", style="bold yellow")
     content.add_row(center_label)
 
     return Panel(content, title="STEERING · ABS_X", border_style="cyan")
