@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import sys
 from typing import Any
 
@@ -31,7 +32,6 @@ from .cli import (
     STEERING_CODE,
     apply_input_event,
     build_state,
-    key_name,
     open_g27,
 )
 from .config import (
@@ -180,11 +180,18 @@ class SteeringGauge(QWidget):
         super().__init__()
         self.percent = 0.0
         self.raw = 0
-        self.setMinimumSize(250, 190)
+        self.autocenter_active = False
+        self.setMinimumSize(250, 205)
 
-    def set_value(self, percent: float, raw: int) -> None:
+    def set_value(
+        self,
+        percent: float,
+        raw: int,
+        autocenter_active: bool = False,
+    ) -> None:
         self.percent = max(-100.0, min(100.0, percent))
         self.raw = raw
+        self.autocenter_active = autocenter_active
         self.update()
 
     def paintEvent(self, event: Any) -> None:
@@ -228,20 +235,20 @@ class SteeringGauge(QWidget):
             angle = (135.0 + (value + 100.0) / 200.0 * 270.0) * 3.1415926535 / 180.0
             inner = radius - 17
             outer = radius - 5
-            x1 = cx + inner * __import__("math").cos(angle)
-            y1 = cy - inner * __import__("math").sin(angle)
-            x2 = cx + outer * __import__("math").cos(angle)
-            y2 = cy - outer * __import__("math").sin(angle)
+            x1 = cx + inner * math.cos(angle)
+            y1 = cy - inner * math.sin(angle)
+            x2 = cx + outer * math.cos(angle)
+            y2 = cy - outer * math.sin(angle)
             painter.drawLine(int(x1), int(y1), int(x2), int(y2))
 
         angle = (135.0 + (self.percent + 100.0) / 200.0 * 270.0) * 3.1415926535 / 180.0
         needle_radius = radius - 25
-        nx = cx + needle_radius * __import__("math").cos(angle)
-        ny = cy - needle_radius * __import__("math").sin(angle)
+        nx = cx + needle_radius * math.cos(angle)
+        ny = cy - needle_radius * math.sin(angle)
         painter.setPen(QPen(QColor("#f6fbff"), 4, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         painter.drawLine(int(cx), int(cy), int(nx), int(ny))
         painter.setBrush(QBrush(QColor("#36c7a2")))
-        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setPen(QPen(Qt.PenStyle.NoPen))
         painter.drawEllipse(int(cx - 8), int(cy - 8), 16, 16)
 
         painter.setPen(QColor("#f3f6fb"))
@@ -254,9 +261,25 @@ class SteeringGauge(QWidget):
         painter.setPen(QColor("#91a0b4"))
         painter.setFont(QFont("Inter", 9))
         painter.drawText(
-            0, int(cy + 50), width, 22,
+            0, int(cy + 48), width, 20,
             Qt.AlignmentFlag.AlignHCenter,
-            f"RAW {self.raw}  ·  CENTER ±1%",
+            f"RAW {self.raw}",
+        )
+        if not self.autocenter_active:
+            status = "AUTO-CENTER OFF"
+            status_color = QColor("#91a0b4")
+        elif abs(self.percent) <= CENTER_TOLERANCE_PERCENT:
+            status = "CENTERED · WITHIN ±1%"
+            status_color = QColor("#72e0bf")
+        else:
+            status = "RETURNING TO CENTER"
+            status_color = QColor("#f0c46a")
+        painter.setPen(status_color)
+        painter.setFont(QFont("Inter", 9, QFont.Weight.DemiBold))
+        painter.drawText(
+            0, int(cy + 69), width, 20,
+            Qt.AlignmentFlag.AlignHCenter,
+            status,
         )
 
 
@@ -605,7 +628,7 @@ class GarageWindow(QMainWindow):
         if info is not None and info.max > info.min:
             normalized = (value - info.min) / (info.max - info.min)
             percent = (normalized * 2.0 - 1.0) * 100.0
-            self.steering_gauge.set_value(percent, value)
+            self.steering_gauge.set_value(percent, value, self.autocenter_active)
 
         for name, code in PEDALS:
             axis = abs_info.get(code)
@@ -716,6 +739,7 @@ class GarageWindow(QMainWindow):
             self.statusBar().showMessage(
                 f"Auto-center active at {strength}%.", 3000
             )
+            self._refresh_hardware()
         except (OSError, RuntimeError, ValueError) as exc:
             QMessageBox.critical(self, "Force feedback error", str(exc))
 
@@ -730,6 +754,7 @@ class GarageWindow(QMainWindow):
         self.autocenter_active = False
         self.ffb_toggle.setText("ENABLE AUTO-CENTER")
         self.ffb_toggle.setStyleSheet("")
+        self._refresh_hardware()
 
     def _toggle_autocenter(self) -> None:
         if self.autocenter_active:
