@@ -10,7 +10,7 @@ A live Linux hardware monitor for the Logitech G27 Racing Wheel. Built with Pyth
 - Displays the D-pad, every reported button, and the current H-pattern gear.
 - Detects neutral when no gear switch is active, and reverse as R.
 - Reads events without grabbing the device, so other applications can continue using it.
-- Offers an opt-in, continuous hardware autocenter mode with an interactive 1–5% strength slider.
+- Offers an opt-in, continuous hardware autocenter mode with an interactive 1–100% strength slider and a warning from 67%.
 
 ## Requirements
 
@@ -41,7 +41,7 @@ Start the dashboard with continuous autocenter:
 
     uv run g27-garage --autocenter
 
-The mode asks for confirmation and starts at a deliberately low 3% strength. It has no two-second timeout. While the dashboard is open, use the left/right arrow keys (or - / +) to move the on-screen strength slider in 1% steps. Press 1–5 to select a value directly. The initial adjustable range is limited to 1–5%. Press Ctrl+C to exit; G27 Garage then explicitly sets autocenter back to zero. A normal `uv run g27-garage` starts with force feedback disabled.
+The mode asks for confirmation and starts at 20% strength. It has no timeout. While the dashboard is open, use the left/right arrow keys (or - / +) to move the on-screen strength slider in 1% steps. Press 1–9 to select a single-digit value directly, or 0 to select 100%. The adjustable range is 1–100%. At 67% and above, the dashboard displays a high-force warning but does not lock the slider; higher settings remain selectable. High settings can cause strong wheel movement, so keep the wheel securely mounted and keep hands and objects clear. Press Ctrl+C to exit; G27 Garage then explicitly sets autocenter back to zero. A normal `uv run g27-garage` starts with force feedback disabled.
 
 The steering panel marks the wheel as `CENTERED` whenever its reported position is within ±1% of the axis midpoint. This is a display tolerance; the spring remains active inside that range so it can return the wheel again after a small movement.
 
