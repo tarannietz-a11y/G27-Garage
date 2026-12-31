@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from evdev import InputDevice, ecodes
 
-# The first continuous mode uses a deliberately low fixed strength.
+# Keep the initial interactive range deliberately gentle.
 AUTOCENTER_STRENGTH_PERCENT = 3
+MIN_AUTOCENTER_STRENGTH_PERCENT = 1
+MAX_AUTOCENTER_STRENGTH_PERCENT = 5
 CENTER_TOLERANCE_PERCENT = 1.0
 
 
@@ -20,8 +22,7 @@ def _write_autocenter(device: InputDevice, strength_percent: int) -> None:
         device.write(ecodes.EV_FF, ecodes.FF_AUTOCENTER, value)
         device.syn()
     except Exception:
-        # If enabling fails partway through, make a best-effort attempt to
-        # leave the wheel's autocenter setting disabled.
+        # If updating fails, make a best-effort attempt to leave autocenter off.
         try:
             device.write(ecodes.EV_FF, ecodes.FF_AUTOCENTER, 0)
             device.syn()
@@ -30,18 +31,27 @@ def _write_autocenter(device: InputDevice, strength_percent: int) -> None:
         raise
 
 
+def set_autocenter_strength(
+    device: InputDevice,
+    strength_percent: int,
+) -> None:
+    """Set the active autocenter strength within the guarded 1–5% range."""
+    if not MIN_AUTOCENTER_STRENGTH_PERCENT <= strength_percent <= MAX_AUTOCENTER_STRENGTH_PERCENT:
+        raise ValueError(
+            "Autocenter strength must be between "
+            f"{MIN_AUTOCENTER_STRENGTH_PERCENT} and "
+            f"{MAX_AUTOCENTER_STRENGTH_PERCENT} percent."
+        )
+
+    _write_autocenter(device, strength_percent)
+
+
 def enable_autocenter(
     device: InputDevice,
     strength_percent: int = AUTOCENTER_STRENGTH_PERCENT,
 ) -> None:
     """Enable the G27's built-in centering force until explicitly disabled."""
-    if not 1 <= strength_percent <= 5:
-        raise ValueError(
-            "For this initial implementation, autocenter strength must be "
-            "between 1 and 5 percent."
-        )
-
-    _write_autocenter(device, strength_percent)
+    set_autocenter_strength(device, strength_percent)
 
 
 def disable_autocenter(device: InputDevice) -> None:
