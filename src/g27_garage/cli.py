@@ -21,6 +21,7 @@ from rich.text import Text
 from . import __version__
 from .force_feedback import (
     AUTOCENTER_STRENGTH_PERCENT,
+    AUTOCENTER_WARNING_PERCENT,
     CENTER_TOLERANCE_PERCENT,
     disable_autocenter,
     enable_autocenter,
@@ -212,17 +213,12 @@ def make_autocenter_panel(
         )
 
     strength = autocenter_state["strength"]
+    bar_width = 32
+    filled = round(strength / 100 * bar_width)
     meter = Text()
     meter.append("[", style="dim")
-    for level in range(
-        MIN_AUTOCENTER_STRENGTH_PERCENT,
-        MAX_AUTOCENTER_STRENGTH_PERCENT + 1,
-    ):
-        active = level <= strength
-        meter.append(
-            "■" if active else "□",
-            style="bold cyan" if active else "dim",
-        )
+    meter.append("■" * filled, style="bold red" if strength >= AUTOCENTER_WARNING_PERCENT else "bold cyan")
+    meter.append("□" * (bar_width - filled), style="dim")
     meter.append("]", style="dim")
 
     content = Table.grid(expand=True)
@@ -236,11 +232,20 @@ def make_autocenter_panel(
     content.add_row(meter)
     content.add_row(
         Text(
-            "← / → or - / + to adjust · press 1–5 to set directly",
+            "← / → or - / +: ±1% · 1–9: set directly · 0: set 100%",
             style="dim",
             justify="center",
         )
     )
+    if strength >= AUTOCENTER_WARNING_PERCENT:
+        content.add_row(
+            Text(
+                f"WARNING: {AUTOCENTER_WARNING_PERCENT}%+ can produce strong wheel movement. "
+                "Keep the wheel secured and hands clear.",
+                style="bold yellow",
+                justify="center",
+            )
+        )
     if autocenter_state.get("error"):
         content.add_row(
             Text(
@@ -501,8 +506,10 @@ async def read_autocenter_controls(
                     change_strength(delta=1)
                 elif value == ord("-"):
                     change_strength(delta=-1)
-                elif ord("1") <= value <= ord("5"):
+                elif ord("1") <= value <= ord("9"):
                     change_strength(absolute=value - ord("0"))
+                elif value == ord("0"):
+                    change_strength(absolute=100)
             elif escape_state == 1:
                 escape_state = 2 if value == ord("[") else 0
             else:
