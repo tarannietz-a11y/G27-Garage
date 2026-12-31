@@ -7,7 +7,8 @@ A live Linux hardware monitor for the Logitech G27 Racing Wheel. Built with Pyth
 - Finds the G27 by its stable /dev/input/by-id path, with USB vendor/product fallback.
 - Displays the steering axis with its reported raw range and normalized position.
 - Displays all three pedal axes as raw Linux axis codes. Pedal names are intentionally not guessed.
-- Displays the D-pad and every reported button, including codes the kernel does not name.
+- Displays the D-pad, every reported button, and the current H-pattern gear.
+- Detects neutral when no gear switch is active, and reverse as R.
 - Reads events without grabbing the device, so other applications can continue using it.
 
 ## Requirements
@@ -55,6 +56,23 @@ The initial monitor deliberately reports pedal axes without assigning gas, brake
 | Pedal axis 3 | ABS_RZ |
 | D-pad horizontal | ABS_HAT0X |
 | D-pad vertical | ABS_HAT0Y |
+
+### H-pattern shifter
+
+The gear position is derived from the active key state:
+
+| Gear | Linux event code | Kernel name |
+| --- | ---: | --- |
+| 1 | 300 | KEY_300 |
+| 2 | 301 | KEY_301 |
+| 3 | 302 | KEY_302 |
+| 4 | 303 | BTN_DEAD |
+| 5 | 704 | BTN_TRIGGER_HAPPY1 |
+| 6 | 705 | BTN_TRIGGER_HAPPY2 |
+| Reverse | 710 | BTN_TRIGGER_HAPPY7 |
+| Neutral | — | No gear key active |
+
+The dashboard also checks active keys when it starts, so it can show a gear that was already selected before launch.
 
 Button codes are shown numerically and by kernel name where one is available. Unknown names do not prevent those buttons from being monitored.
 
