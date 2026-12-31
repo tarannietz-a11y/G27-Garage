@@ -116,6 +116,8 @@ def build_state(device: InputDevice) -> dict[str, Any]:
         device.capabilities(absinfo=True).get(ecodes.EV_ABS, [])
     )
 
+    active_keys = set(device.active_keys())
+
     return {
         "abs_info": abs_info,
         "axes": {
@@ -123,7 +125,7 @@ def build_state(device: InputDevice) -> dict[str, Any]:
             for code, info in abs_info.items()
         },
         "keys": {
-            code: code in device.active_keys()
+            code: code in active_keys
             for code in device.capabilities().get(ecodes.EV_KEY, [])
         },
         "hat_x": 0,
