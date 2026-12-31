@@ -1,8 +1,8 @@
 # G27 Garage
 
-A live Linux hardware monitor for the Logitech G27 Racing Wheel. Built with Python, uv, python-evdev, and Rich.
+A Linux hardware monitor and force-feedback controller for the Logitech G27 Racing Wheel. Built with Python, uv, python-evdev, and Rich.
 
-## Features in 0.1.0
+## Features in 0.2.0
 
 - Finds the G27 by its stable /dev/input/by-id path, with USB vendor/product fallback.
 - Displays the steering axis with its reported raw range and normalized position.
