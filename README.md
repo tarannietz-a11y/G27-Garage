@@ -1,0 +1,65 @@
+# G27 Garage
+
+A live Linux hardware monitor for the Logitech G27 Racing Wheel. Built with Python, uv, python-evdev, and Rich.
+
+## Features in 0.1.0
+
+- Finds the G27 by its stable /dev/input/by-id path, with USB vendor/product fallback.
+- Displays the steering axis with its reported raw range and normalized position.
+- Displays all three pedal axes as raw Linux axis codes. Pedal names are intentionally not guessed.
+- Displays the D-pad and every reported button, including codes the kernel does not name.
+- Reads events without grabbing the device, so other applications can continue using it.
+
+## Requirements
+
+- Linux with the G27 recognized as an evdev input device.
+- Python 3.11 or newer.
+- [uv](https://docs.astral.sh/uv/).
+- Permission to read the G27 event device.
+
+## Run
+
+Clone the repository and enter it:
+
+    git clone https://github.com/tarannietz-a11y/G27-Garage.git
+    cd G27-Garage
+
+Sync the project and run the dashboard:
+
+    uv sync
+    uv run g27-garage
+
+Use Ctrl+C to exit.
+
+## Select a device manually
+
+The default device is:
+
+    /dev/input/by-id/usb-046d_G27_Racing_Wheel-event-joystick
+
+To use another event device:
+
+    uv run g27-garage --device /dev/input/event10
+
+The program verifies the Logitech USB vendor and G27 product IDs before opening it.
+
+## Input mapping
+
+The initial monitor deliberately reports pedal axes without assigning gas, brake, or clutch. Their physical mapping and direction should be confirmed through a dedicated calibration step.
+
+| Input | Linux event code |
+| --- | --- |
+| Steering | ABS_X |
+| Pedal axis 1 | ABS_Y |
+| Pedal axis 2 | ABS_Z |
+| Pedal axis 3 | ABS_RZ |
+| D-pad horizontal | ABS_HAT0X |
+| D-pad vertical | ABS_HAT0Y |
+
+Button codes are shown numerically and by kernel name where one is available. Unknown names do not prevent those buttons from being monitored.
+
+## Development
+
+    uv sync
+    uv run python -m g27_garage
+
