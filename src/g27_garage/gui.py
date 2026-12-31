@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPushButton,
+    QProgressBar,
     QSlider,
     QStackedWidget,
     QVBoxLayout,
@@ -130,6 +131,17 @@ QSlider::handle:horizontal {
     margin: -6px 0;
     border-radius: 9px;
     border: 2px solid #36c7a2;
+}
+QProgressBar {
+    background: #283647;
+    border: 0;
+    border-radius: 6px;
+    height: 15px;
+    text-align: center;
+}
+QProgressBar::chunk {
+    background: #36c7a2;
+    border-radius: 6px;
 }
 QCheckBox { spacing: 9px; color: #e8edf5; font-weight: 600; }
 QCheckBox::indicator {
@@ -540,6 +552,131 @@ class PedalAssembly(QWidget):
             )
 
 
+class PowerHandoffSimulator(QWidget):
+    """Fictional two-input arcade power core with a smoothed visual output."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.throttle = 0.0
+        self.clutch = 0.0
+        self.gear = 0
+        self.output = 0.0
+        self.score = 0
+        self._score_elapsed_ms = 0
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(14)
+
+        intro = QLabel(
+            "FICTIONAL POWER CORE · GAS AND CLUTCH ARE TWO ARCADE INPUT CHANNELS"
+        )
+        intro.setObjectName("cardTitle")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+
+        inputs_card, inputs_layout = card("Dual input")
+        self.throttle_label = QLabel("GAS INPUT  ·  0%")
+        self.clutch_label = QLabel("CLUTCH INPUT  ·  0%")
+        self.throttle_bar = QProgressBar()
+        self.clutch_bar = QProgressBar()
+        for bar in (self.throttle_bar, self.clutch_bar):
+            bar.setRange(0, 100)
+            bar.setTextVisible(False)
+        inputs_layout.addWidget(self.throttle_label)
+        inputs_layout.addWidget(self.throttle_bar)
+        inputs_layout.addWidget(self.clutch_label)
+        inputs_layout.addWidget(self.clutch_bar)
+        layout.addWidget(inputs_card)
+
+        output_card, output_layout = card("Smooth energy handoff")
+        self.output_value = QLabel("0%")
+        self.output_value.setObjectName("bigValue")
+        self.output_value.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.output_bar = QProgressBar()
+        self.output_bar.setRange(0, 100)
+        self.output_bar.setTextVisible(False)
+        self.quality_label = QLabel("FLOW QUALITY  ·  100%")
+        self.quality_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.quality_bar = QProgressBar()
+        self.quality_bar.setRange(0, 100)
+        self.quality_bar.setTextVisible(False)
+        output_layout.addWidget(self.output_value)
+        output_layout.addWidget(self.output_bar)
+        output_layout.addWidget(self.quality_label)
+        output_layout.addWidget(self.quality_bar)
+        layout.addWidget(output_card)
+
+        status_row = QHBoxLayout()
+        self.gear_label = QLabel("CHANNEL  ·  NEUTRAL")
+        self.gear_label.setObjectName("bigValue")
+        self.score_label = QLabel("SCORE  ·  0000")
+        self.score_label.setObjectName("bigValue")
+        status_row.addWidget(self.gear_label, 1)
+        status_row.addWidget(self.score_label, 1)
+        layout.addLayout(status_row)
+
+        explanation = QLabel(
+            "Arcade rule: both input channels feed the fictional core. "
+            "Its output eases toward the combined input instead of jumping. "
+            "This is not a real vehicle or drivetrain model."
+        )
+        explanation.setWordWrap(True)
+        explanation.setObjectName("muted")
+        layout.addWidget(explanation)
+        layout.addStretch(1)
+
+        self.timer = QTimer(self)
+        self.timer.setInterval(30)
+        self.timer.timeout.connect(self._advance_simulation)
+        self.timer.start()
+
+    def set_inputs(self, throttle: float, clutch: float, gear: int) -> None:
+        self.throttle = max(0.0, min(100.0, throttle))
+        self.clutch = max(0.0, min(100.0, clutch))
+        self.gear = gear
+        self.throttle_bar.setValue(round(self.throttle))
+        self.clutch_bar.setValue(round(self.clutch))
+        self.throttle_label.setText(f"GAS INPUT  ·  {round(self.throttle)}%")
+        self.clutch_label.setText(f"CLUTCH INPUT  ·  {round(self.clutch)}%")
+        if gear == 0:
+            self.gear_label.setText("CHANNEL  ·  NEUTRAL")
+        elif gear == -1:
+            self.gear_label.setText("CHANNEL  ·  R")
+        else:
+            self.gear_label.setText(f"CHANNEL  ·  {gear}")
+
+    def _advance_simulation(self) -> None:
+        gas_signal = self.throttle / 100.0
+        clutch_signal = self.clutch / 100.0
+
+        # Deliberately fictional rule: both channels add energy to the arcade core.
+        # This does not model clutch engagement or real-world vehicle behaviour.
+        target = 100.0 * math.sqrt(gas_signal * clutch_signal)
+        if self.gear == 0:
+            target = 0.0
+
+        previous = self.output
+        self.output += (target - self.output) * 0.12
+        change = abs(self.output - previous)
+        quality = max(0, min(100, round(100.0 - change * 8.0)))
+
+        self.output_value.setText(f"{round(self.output)}%")
+        self.output_bar.setValue(round(self.output))
+        self.quality_bar.setValue(quality)
+        self.quality_label.setText(f"FLOW QUALITY  ·  {quality}%")
+
+        # Award arcade points for maintaining a stable, active output in a channel.
+        if self.gear != 0 and self.output >= 20.0 and quality >= 80:
+            self._score_elapsed_ms += self.timer.interval()
+            while self._score_elapsed_ms >= 1000:
+                self.score += 10
+                self._score_elapsed_ms -= 1000
+                self.score_label.setText(f"SCORE  ·  {self.score:04d}")
+        else:
+            self._score_elapsed_ms = 0
+
+
 class GarageWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -578,7 +715,8 @@ class GarageWindow(QMainWindow):
         for label, page_index in (
             ("▦   Dashboard", 0),
             ("⚙   Settings", 1),
-            ("ⓘ   About", 2),
+            ("◈   Simulator", 2),
+            ("ⓘ   About", 3),
         ):
             button = QPushButton(label)
             button.setObjectName("navButton")
@@ -594,9 +732,11 @@ class GarageWindow(QMainWindow):
 
         self.dashboard_page = self._build_dashboard()
         self.settings_page = self._build_settings()
+        self.simulator_page = self._build_simulator()
         self.about_page = self._build_about()
         self.stack.addWidget(self.dashboard_page)
         self.stack.addWidget(self.settings_page)
+        self.stack.addWidget(self.simulator_page)
         self.stack.addWidget(self.about_page)
 
         outer.addWidget(sidebar)
@@ -777,6 +917,27 @@ class GarageWindow(QMainWindow):
         layout.addStretch(1)
         return page
 
+    def _build_simulator(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(10, 4, 10, 4)
+        layout.setSpacing(16)
+
+        title = QLabel("Mechanical Challenge")
+        title.setObjectName("pageTitle")
+        layout.addWidget(title)
+        layout.addWidget(
+            muted(
+                "A fictional arcade system driven by your G27 pedals and H-pattern shifter."
+            )
+        )
+
+        simulator_card, simulator_layout = card("Power transfer")
+        self.power_handoff_simulator = PowerHandoffSimulator()
+        simulator_layout.addWidget(self.power_handoff_simulator)
+        layout.addWidget(simulator_card, 1)
+        return page
+
     def _build_about(self) -> QWidget:
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -868,6 +1029,7 @@ class GarageWindow(QMainWindow):
             self.steering_gauge.set_value(percent, value, self.autocenter_active)
             self.virtual_steering_wheel.set_position(percent, value)
 
+        pedal_values = {"THROTTLE": 0.0, "BRAKE": 0.0, "CLUTCH": 0.0}
         for name, code in PEDALS:
             axis = abs_info.get(code)
             if axis is None:
@@ -875,6 +1037,7 @@ class GarageWindow(QMainWindow):
             raw = self.state["axes"].get(code, axis.value)
             span = axis.max - axis.min
             pressed = (axis.max - raw) / span * 100.0 if span > 0 else 0.0
+            pedal_values[name] = max(0.0, min(100.0, pressed))
             self.pedal_assembly.set_percent(name, pressed)
 
         active_gears = [
@@ -892,14 +1055,23 @@ class GarageWindow(QMainWindow):
         if len(active_gears) > 1:
             self.gear_value.setText("!")
             self.gear_detail.setText("MULTIPLE SWITCHES")
+            simulator_gear = 0
         elif not active_gears:
             self.gear_value.setText("N")
             self.gear_detail.setText("NEUTRAL")
+            simulator_gear = 0
         else:
             gear = active_gears[0]
             text = "R" if gear == -1 else str(gear)
             self.gear_value.setText(text)
             self.gear_detail.setText("REVERSE" if gear == -1 else f"GEAR {gear}")
+            simulator_gear = gear
+
+        self.power_handoff_simulator.set_inputs(
+            throttle=pedal_values["THROTTLE"],
+            clutch=pedal_values["CLUTCH"],
+            gear=simulator_gear,
+        )
 
     def _set_strength_widgets(self, strength: int) -> None:
         self._syncing_sliders = True
